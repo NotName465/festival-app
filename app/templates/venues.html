@@ -1,0 +1,56 @@
+﻿{% extends "base.html" %}
+{% block title %}Площадки и ресурсы · Звуковая волна{% endblock %}
+{% block content %}
+<h1>Площадки и ресурсы</h1>
+{% if user and user.role == 'organizer' %}
+<div class="grid-2">
+  <section class="card">
+    <h2>Добавить площадку</h2>
+    <form method="post" action="/api/venues" class="form js-ajax" data-reload="true">
+      <label>Название <input name="name" required></label>
+      <label>Вместимость <input type="number" name="capacity" min="1" required></label>
+      <label>Расположение <input name="location"></label>
+      <label class="checkline"><input type="checkbox" name="is_active" checked> Доступна</label>
+      <button class="btn" type="submit">Добавить</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Добавить ресурс</h2>
+    <form method="post" action="/api/resources" class="form js-ajax" data-reload="true">
+      <label>Название <input name="name" required></label>
+      <label>Количество <input type="number" name="total_quantity" value="1" min="1" required></label>
+      <label>Вид <input name="kind" value="equipment"></label>
+      <button class="btn" type="submit">Добавить</button>
+    </form>
+  </section>
+</div>
+{% endif %}
+<section class="card">
+  <h2>Площадки</h2>
+  <table>
+    <thead><tr><th>Название</th><th>Вместимость</th><th>Расположение</th><th>Доступность</th>{% if user and user.role == 'organizer' %}<th>Действие</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for v in venues %}
+      <tr>
+        <td><strong>{{ v.name }}</strong><br><span class="muted">{{ v.description }}</span></td>
+        <td>{{ v.capacity }}</td>
+        <td>{{ v.location }}</td>
+        <td><span class="badge {{ 'ok' if v.is_active else 'bad' }}">{{ 'доступна' if v.is_active else 'недоступна' }}</span></td>
+        {% if user and user.role == 'organizer' %}
+        <td><form method="post" action="/api/venues/{{ v.id }}/toggle" class="js-ajax" data-reload="true"><button class="btn small" type="submit">{{ 'Отключить' if v.is_active else 'Включить' }}</button></form></td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Ресурсы (оборудование)</h2>
+  <table>
+    <thead><tr><th>Название</th><th>Вид</th><th>Всего</th></tr></thead>
+    <tbody>
+    {% for r in resources %}<tr><td>{{ r.name }}</td><td>{{ r.kind }}</td><td>{{ r.total_quantity }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

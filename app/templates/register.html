@@ -1,0 +1,19 @@
+﻿{% extends "base.html" %}
+{% block title %}Регистрация · Звуковая волна{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Регистрация</h1>
+  <form method="post" action="/register" class="form">
+    <label>ФИО <input type="text" name="full_name" required></label>
+    <label>Электронная почта <input type="email" name="email" required></label>
+    <label>Пароль (не менее 6 символов) <input type="password" name="password" minlength="6" required></label>
+    <label>Роль
+      <select name="role">
+        <option value="visitor">Посетитель</option>
+        <option value="organizer">Организатор</option>
+      </select>
+    </label>
+    <button class="btn" type="submit">Зарегистрироваться</button>
+  </form>
+</section>
+{% endblock %}

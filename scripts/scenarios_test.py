@@ -1,0 +1,153 @@
+from __future__ import annotations
+"""Checks the main and conflict scenarios via FastAPI TestClient.
+
+Writes docs/scenarios_results.md with expected and actual results.
+"""
+import os, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from fastapi.testclient import TestClient
+from app.main import app
+from app.db import SessionLocal
+from app.models import User, Event, Venue, Resource, Registration, TechRider, EventResource
+from app.auth import hash_password
+from app.services.demo_data import load_demo_data
+
+OUT = os.path.join(ROOT, "docs", "scenarios_results.md")
+results = []
+
+def check(name, expected, actual, ok):
+    results.append((name, expected, actual, "PASS" if ok else "FAIL"))
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}: {actual}")
+
+def clear_db(db, clear_users=True):
+    for model in (Registration, TechRider, EventResource, Event, Venue, Resource):
+        db.query(model).delete()
+    if clear_users:
+        db.query(User).delete()
+    db.commit()
+
+def main():
+    with TestClient(app) as client:
+        db = SessionLocal()
+        clear_db(db)
+        info = load_demo_data(db)
+        check("Загрузка демо-данных", "8 мероприятий, 4 площадки, 3 ресурса",
+              f"{info['events']}, {info['venues']}, {info['resources']}",
+              (info["events"], info["venues"], info["resources"]) == (8, 4, 3))
+        db.close()
+
+        # 1. Registration, login, roles
+        r = client.post("/register", data={"full_name":"Тест Посетитель","email":"new@fest.local","password":"pass12345","role":"visitor"}, follow_redirects=False)  # noqa: E501
+        check("Регистрация нового посетителя", "303 /login", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+        r = client.post("/login", data={"email":"new@fest.local","password":"pass12345"}, follow_redirects=False)
+        check("Вход посетителя", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+        r = client.get("/organizer", follow_redirects=False)
+        check("Запрет доступа посетителя к панели организатора", "303 /login", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+        r = client.post("/api/demo/load")
+        check("Запрет ORGANIZER API для посетителя", "403", str(r.status_code), r.status_code == 403)
+        r = client.post("/login", data={"email":"organizer@fest.local","password":"org12345"}, follow_redirects=False)
+        check("Вход организатора", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+
+        # 2. Program, venues, resources, rider
+        r = client.post("/api/venues", data={"name":"Тестовая сцена","capacity":"100","is_active":"true"})
+        check("Создание площадки", "200 ok", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
+        r = client.post("/api/resources", data={"name":"Тестовый микрофон","total_quantity":"1"})
+        check("Создание ресурса", "200 ok", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
+        r = client.post("/api/events", data={"title":"Тестовый концерт","duration_minutes":"45","required_capacity":"50","sound_check_minutes":"15"})
+        eid = r.json().get("id")
+        check("Создание мероприятия", "200 ok", f"{r.status_code} id={eid}", r.status_code == 200 and eid)
+        r = client.post(f"/api/events/{eid}/confirm-rider", data={"contact_name":"Иван","contact_phone":"+7 900 000-00-00","stage_notes":"Тест"})
+        check("Согласование технического райдера", "200 confirmed", f"{r.status_code} {r.json().get('status')}", r.status_code == 200)
+
+        # 3. Schedule generation (baseline vs optimized)
+        r = client.post("/api/schedule/generate", data={"mode":"optimized"})
+        d = r.json()
+        check("Генерация расписания: полнота и нарушения", "complete=true, все нарушения=0",
+              f"placed={d['placed']}/{d['total']}, complete={d['complete']}, violations={sum(d['violations'].values())}",
+              d["complete"] and sum(d["violations"].values()) == 0)
+        r = client.get("/schedule?venue_id=1&date=2026-07-10")
+        check("Страница расписания с фильтрами", "200", str(r.status_code), r.status_code == 200)
+
+        # 5. Manual move conflict detection & cancellation
+        conflict_start = "2026-07-10T10:15"  # overlaps opening on Главная сцена with soundcheck
+        r = client.post("/api/move", data={"event_id":str(eid),"venue_id":"1","start_time":conflict_start})
+        check("Отклонение конфликтного переноса", "409", str(r.status_code), r.status_code == 409)
+        r = client.post("/api/cancel", data={"event_id":str(eid)})
+        check("Отмена мероприятия", "200 cancelled", f"{r.status_code} {r.json().get('status')}", r.status_code == 200)
+
+        # 4. Visitor registration scenarios
+        client.post("/logout")
+        client.post("/login", data={"email":"new@fest.local","password":"pass12345"}, follow_redirects=False)
+        db = SessionLocal()
+        target = db.query(Event).filter(Event.status == "scheduled").order_by(Event.id).first()
+        tid = target.id
+        db.close()
+        r = client.post(f"/api/events/{tid}/register")
+        check("Запись посетителя на мероприятие", "200 ok", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
+        r = client.post(f"/api/events/{tid}/register")
+        check("Отказ при повторной записи", "409", str(r.status_code), r.status_code == 409)
+        r = client.get("/my-registrations")
+        check("Сохранение записи после повторного входа", "200, кнопка отмены присутствует",
+              f"{r.status_code}, active={'js-unregister' in r.text}", r.status_code == 200 and "js-unregister" in r.text)
+        r = client.post(f"/api/events/{tid}/unregister")
+        check("Отмена записи", "200 ok", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
+        # overbooking: fill venue capacity with registrations
+        client.post("/logout")
+        client.post("/login", data={"email":"organizer@fest.local","password":"org12345"}, follow_redirects=False)
+        db = SessionLocal()
+        ev = db.get(Event, tid)
+        cap = ev.venue.capacity
+        # create enough users to fill all seats
+        existing = db.query(User).filter(User.role == "visitor").count()
+        for i in range(max(0, cap - existing)):
+            db.add(User(full_name=f"Посетитель {i}", email=f"fill{i}@fest.local", password_hash=hash_password("vis12345"), role="visitor"))
+        db.commit()
+        visitors = db.query(User).filter(User.role == "visitor").all()[:cap]
+        db.query(Registration).filter(Registration.event_id == tid).delete()
+        for u in visitors:
+            db.add(Registration(user_id=u.id, event_id=tid, status="active"))
+        db.commit()
+        db.close()
+        client.post("/logout")
+        client.post("/login", data={"email":"new@fest.local","password":"pass12345"}, follow_redirects=False)
+        r = client.post(f"/api/events/{tid}/register")
+        check("Отказ при отсутствии свободных мест", "409", f"{r.status_code} {r.json().get('detail')}", r.status_code == 409)
+
+        # conflict dataset (impossible full placement)
+        client.post("/logout")
+        client.post("/login", data={"email":"organizer@fest.local","password":"org12345"}, follow_redirects=False)
+        db = SessionLocal()
+        clear_db(db, clear_users=False)
+        load_demo_data(db, conflict_mode=True)
+        db.close()
+        r = client.post("/api/schedule/generate", data={"mode":"optimized"})
+        d = r.json()
+        check("Конфликтный набор: неразмещённые и причины",
+              "complete=false, unplaced>0, reasons не пустые, violations=0",
+              f"placed={d['placed']}/{d['total']}, complete={d['complete']}, unplaced={len(d['unplaced'])}, violations={sum(d['violations'].values())}, first_reason={d['unplaced'][0]['reasons'] if d['unplaced'] else None}",
+              (not d["complete"]) and len(d["unplaced"]) > 0 and all(u["reasons"] for u in d["unplaced"]) and sum(d["violations"].values()) == 0)
+        r = client.post("/api/conflicts/scan")
+        check("Сканирование конфликтов", "200 ok", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
+
+        # restore normal demo data
+        db = SessionLocal()
+        clear_db(db, clear_users=False)
+        load_demo_data(db)
+        db.close()
+        client.post("/api/schedule/generate", data={"mode":"optimized"})
+
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    lines = ["# Результаты проверки основных и конфликтных сценариев", "",
+             "| Сценарий | Ожидаемый результат | Фактический результат | Статус |",
+             "|---|---|---|---|"]
+    for name, exp, act, st in results:
+        lines.append(f"| {name} | {exp} | {act} | {st} |")
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    failed = sum(1 for r in results if r[3] == "FAIL")
+    print(f"\nTOTAL: {len(results)}, FAILED: {failed}")
+    sys.exit(1 if failed else 0)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,74 @@
+﻿{% extends "base.html" %}
+{% block title %}Панель организатора · Звуковая волна{% endblock %}
+{% block content %}
+<h1>Панель организатора</h1>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Демонстрационные данные</h2>
+    <p class="muted">Загружает программу, площадки, ресурсы, посетителей и райдеры (выполняется ИИ-агентом при установке).</p>
+    <form method="post" action="/api/demo/load" class="js-ajax" data-reload="true">
+      <button class="btn" type="submit">Загрузить демо-данные</button>
+      <button class="btn ghost" type="submit" name="conflict_mode" value="true">Загрузить конфликтный набор</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Автоматическое расписание</h2>
+    <p class="muted">Алгоритм: максимальное число размещённых мероприятий, затем минимизация простоя площадок. Учитывает вместимость, доступность, пересечения, ресурсы, саундчек и конфликты исполнителей.</p>
+    <form method="post" action="/api/schedule/generate" class="js-ajax" data-reload="true">
+      <button class="btn" type="submit" name="mode" value="optimized">Построить / оптимизировать</button>
+      <button class="btn ghost" type="submit" name="mode" value="baseline">Базовый способ</button>
+    </form>
+    <form method="post" action="/api/conflicts/scan" class="js-ajax" data-reload="true" style="margin-top:8px">
+      <button class="btn small ghost" type="submit">Проверить конфликты</button>
+    </form>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Сравнение базового и оптимизированного решения (на текущих данных)</h2>
+  <table>
+    <thead><tr><th>Решение</th><th>Размещено</th><th>Простой площадок, мин</th><th>Нарушения жёстких ограничений</th></tr></thead>
+    <tbody>
+      <tr><td>Базовый жадный порядок</td><td>{{ base_placed }}</td><td>{{ base_idle }}</td><td>{{ base_violations }}</td></tr>
+      <tr><td>Оптимизированный</td><td>{{ opt_placed }}</td><td>{{ opt_idle }}</td><td>{{ opt_violations }}</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Формула качества: Q = 100000 × размещено − простой (мин). Направление улучшения: выше Q. Полнота: размещено / всего × 100 %.</p>
+  <details>
+    <summary>Предпросмотр оптимизированного расписания</summary>
+    <ul>{% for eid, val in opt_preview.items() %}<li>{{ eid }} → {{ val[0] }}, {{ val[1] }}</li>{% endfor %}</ul>
+  </details>
+</section>
+
+{% if conflicts %}
+<section class="card danger">
+  <h2>Конфликты в текущем расписании</h2>
+  <ul>{% for c in conflicts %}<li><strong>{{ c.title }}</strong>: {% for i in c.issues %}{{ i.message }}{% if not loop.last %}; {% endif %}{% endfor %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Перенос / отмена / ручное размещение</h2>
+  <form method="post" action="/api/move" class="form grid-3 js-move" id="move-form">
+    <label>Мероприятие
+      <select name="event_id" id="move-event">
+        <option value="">— выберите —</option>
+        {% for e in events %}<option value="{{ e.id }}">{{ e.title }} [{{ e.status }}]</option>{% endfor %}
+      </select>
+    </label>
+    <label>Площадка
+      <select name="venue_id">
+        {% for v in venues %}<option value="{{ v.id }}">{{ v.name }} ({{ v.capacity }})</option>{% endfor %}
+      </select>
+    </label>
+    <label>Начало (YYYY-MM-DDTHH:MM) <input name="start_time" value="2026-07-10T10:00" required></label>
+    <div>
+      <button class="btn" type="submit">Перенести / разместить</button>
+      <button class="btn ghost" type="button" id="btn-cancel-status">Отменить мероприятие</button>
+    </div>
+  </form>
+  <p class="muted">При переносе сервер проверяет конфликты и отклоняет недопустимое расписание. Отмена автоматически снимает регистрации и освобождает площадку/ресурсы.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script>window.FEST_ROLE = "organizer";</script>{% endblock %}

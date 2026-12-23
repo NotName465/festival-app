@@ -1,0 +1,37 @@
+﻿<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Фестиваль «Звуковая волна»{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">🎵 Звуковая волна <span>Система управления фестивалем</span></a>
+  <nav>
+    <a href="/schedule">Расписание</a>
+    <a href="/program">Программа</a>
+    <a href="/venues">Площадки и ресурсы</a>
+    {% if user %}
+      <a href="/my-registrations">Мои записи</a>
+      {% if user.role == 'organizer' %}<a href="/organizer" class="accent">Организатор</a>{% endif %}
+      <span class="who">{{ user.full_name }} ({{ 'организатор' if user.role == 'organizer' else 'посетитель' }})</span>
+      <form method="post" action="/logout" style="display:inline"><button class="link" type="submit">Выйти</button></form>
+    {% else %}
+      <a href="/login">Вход</a>
+      <a href="/register">Регистрация</a>
+    {% endif %}
+  </nav>
+</header>
+<main class="container">
+  {% for f in flash %}
+    <div class="flash {{ f.kind }}">{{ f.message }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer>Московская предпрофессиональная олимпиада школьников · Командный кейс «Система управления фестивалем» · 2026/2027</footer>
+<script src="/static/js/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

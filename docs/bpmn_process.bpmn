@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  id="Definitions_Festival"
+                  targetNamespace="http://festival.local/bpmn">
+  <bpmn:collaboration id="Collaboration_Festival">
+    <bpmn:participant id="Pool_Organizer" name="Организатор" processRef="Process_Organizer"/>
+    <bpmn:participant id="Pool_System" name="Система (сервер)" processRef="Process_System"/>
+    <bpmn:participant id="Pool_Visitor" name="Посетитель" processRef="Process_Visitor"/>
+    <bpmn:messageFlow id="MF_Start" sourceRef="Task_RunAlgo" targetRef="Task_Validate"/>
+    <bpmn:messageFlow id="MF_Schedule" sourceRef="Task_SaveFull" targetRef="Task_ViewProgram"/>
+    <bpmn:messageFlow id="MF_Register" sourceRef="Task_Register" targetRef="Task_UpdateRegs"/>
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_Organizer" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_Org">
+      <bpmn:lane id="Lane_Org" name="Организатор">
+        <bpmn:flowNodeRef>Start_Org</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Data</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Rider</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_RunAlgo</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Correct</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Org</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Start_Org" name="Открытие фестивальной смены"/>
+    <bpmn:task id="Task_Data" name="Создать площадки, ресурсы и программу"/>
+    <bpmn:task id="Task_Rider" name="Согласовать технический райдер (саундчек, звук, свет)"/>
+    <bpmn:task id="Task_RunAlgo" name="Запустить алгоритм расписания"/>
+    <bpmn:task id="Task_Correct" name="Скорректировать ограничения / перенести вручную"/>
+    <bpmn:endEvent id="End_Org" name="Расписание утверждено"/>
+    <bpmn:sequenceFlow id="F1" sourceRef="Start_Org" targetRef="Task_Data"/>
+    <bpmn:sequenceFlow id="F2" sourceRef="Task_Data" targetRef="Task_Rider"/>
+    <bpmn:sequenceFlow id="F3" sourceRef="Task_Rider" targetRef="Task_RunAlgo"/>
+    <bpmn:sequenceFlow id="F4" sourceRef="Task_RunAlgo" targetRef="End_Org"/>
+    <bpmn:sequenceFlow id="F5" sourceRef="Task_Correct" targetRef="Task_RunAlgo"/>
+  </bpmn:process>
+
+  <bpmn:process id="Process_System" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_Sys">
+      <bpmn:lane id="Lane_Sys" name="Сервер">
+        <bpmn:flowNodeRef>Task_Validate</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW_Complete</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SaveFull</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SavePartial</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_UpdateRegs</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckMove</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>GW_Conflict</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Reject</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:task id="Task_Validate" name="Проверить ограничения БР-1..БР-6"/>
+    <bpmn:exclusiveGateway id="GW_Complete" name="Все размещены?"/>
+    <bpmn:task id="Task_SaveFull" name="Сохранить полное расписание (scheduled)"/>
+    <bpmn:task id="Task_SavePartial" name="Сохранить unplaced + причины (частичное)"/>
+    <bpmn:task id="Task_CheckMove" name="Проверить перенос / отмену"/>
+    <bpmn:exclusiveGateway id="GW_Conflict" name="Есть конфликт?"/>
+    <bpmn:task id="Task_Reject" name="Отклонить операцию с причиной"/>
+    <bpmn:task id="Task_UpdateRegs" name="Актуализировать регистрации и занятость ресурсов"/>
+    <bpmn:sequenceFlow id="S1" sourceRef="Task_Validate" targetRef="GW_Complete"/>
+    <bpmn:sequenceFlow id="S2" sourceRef="GW_Complete" targetRef="Task_SaveFull">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">placed == total</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="S3" sourceRef="GW_Complete" targetRef="Task_SavePartial">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">placed &lt; total</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="S4" sourceRef="Task_CheckMove" targetRef="GW_Conflict"/>
+    <bpmn:sequenceFlow id="S5" sourceRef="GW_Conflict" targetRef="Task_Reject">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">conflicts &gt; 0</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="S6" sourceRef="GW_Conflict" targetRef="Task_UpdateRegs">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">conflicts == 0</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+  </bpmn:process>
+
+  <bpmn:process id="Process_Visitor" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_Vis">
+      <bpmn:lane id="Lane_Vis" name="Посетитель">
+        <bpmn:flowNodeRef>Task_ViewProgram</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Register</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CancelReg</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:task id="Task_ViewProgram" name="Просмотреть актуальную программу"/>
+    <bpmn:task id="Task_Register" name="Записаться на мероприятие (проверка роли, повтора, мест)"/>
+    <bpmn:task id="Task_CancelReg" name="Отменить запись"/>
+    <bpmn:sequenceFlow id="V1" sourceRef="Task_ViewProgram" targetRef="Task_Register"/>
+    <bpmn:sequenceFlow id="V2" sourceRef="Task_Register" targetRef="Task_CancelReg"/>
+  </bpmn:process>
+</bpmn:definitions>

@@ -1,0 +1,13 @@
+﻿# .gitignore
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.db
+*.sqlite3
+.env
+.DS_Store
+*.log
+/data/app.db
+/docs/metrics_raw.json
+/docs/metrics_results.csv

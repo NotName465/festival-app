@@ -1,0 +1,58 @@
+﻿{% extends "base.html" %}
+{% block title %}Программа · Звуковая волна{% endblock %}
+{% block content %}
+<h1>Программа фестиваля</h1>
+{% if user and user.role == 'organizer' %}
+<section class="card">
+  <h2>Добавить мероприятие</h2>
+  <form method="post" action="/api/events" class="form grid-3 js-ajax" data-reload="true">
+    <label>Название <input name="title" required></label>
+    <label>Жанр <input name="genre" placeholder="Электроника, Джаз..."></label>
+    <label>Исполнитель <input name="speaker"></label>
+    <label>Длительность, мин <input type="number" name="duration_minutes" value="60" min="15" max="600" required></label>
+    <label>Требуемая вместимость <input type="number" name="required_capacity" value="0" min="0" required></label>
+    <label>Саундчек, мин <input type="number" name="sound_check_minutes" value="15" min="0"></label>
+    <label>Описание <input name="description"></label>
+    <label class="checkline"><input type="checkbox" name="needs_sound" checked> Нужен звук</label>
+    <label class="checkline"><input type="checkbox" name="needs_light"> Нужен свет</label>
+    <label class="checkline"><input type="checkbox" name="needs_projector"> Нужен проектор</label>
+    <label>Ресурсы
+      <select name="resource_ids" multiple size="3">
+        {% for r in resources %}<option value="{{ r.id }}">{{ r.name }} (всего {{ r.total_quantity }})</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn" type="submit">Создать</button>
+  </form>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Мероприятия ({{ events|length }})</h2>
+  <table>
+    <thead><tr><th>Название</th><th>Жанр / Исполнитель</th><th>Длительность</th><th>Вместимость</th><th>Статус</th><th>Время / площадка</th>{% if user and user.role == 'organizer' %}<th>Райдер</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr>
+        <td><strong>{{ e.title }}</strong><br><span class="muted">{{ e.description }}</span></td>
+        <td>{{ e.genre }}<br><span class="muted">{{ e.speaker }}</span></td>
+        <td>{{ e.duration_minutes }} мин</td>
+        <td>≥ {{ e.required_capacity }}</td>
+        <td><span class="badge status-{{ e.status }}">{{ e.status }}</span></td>
+        <td>{% if e.start_time %}{{ e.start_time.strftime('%d.%m %H:%M') }}<br>{{ e.venue.name if e.venue else '' }}{% else %}—{% endif %}</td>
+        {% if user and user.role == 'organizer' %}
+        <td>
+          {% if e.tech_rider %}
+          <form method="post" action="/api/events/{{ e.id }}/confirm-rider" class="inline-form js-ajax" data-reload="true">
+            <input name="contact_name" placeholder="Контакт" value="{{ e.tech_rider.contact_name }}" size="10">
+            <input name="contact_phone" placeholder="Телефон" value="{{ e.tech_rider.contact_phone }}" size="10">
+            <button class="btn small" type="submit">Согласовать</button>
+          </form>
+          <span class="muted">Звук {{ '✓' if e.tech_rider.needs_sound else '—' }} · Свет {{ '✓' if e.tech_rider.needs_light else '—' }} · Саундчек {{ e.tech_rider.sound_check_minutes }} мин</span>
+          {% endif %}
+        </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

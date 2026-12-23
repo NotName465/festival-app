@@ -1,0 +1,369 @@
+﻿from __future__ import annotations
+from datetime import datetime
+from fastapi import FastAPI, Request, Form, HTTPException, Depends
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+import os
+
+from .db import get_db, BASE_DIR
+from .auth import hash_password, verify_password, create_session, read_session
+from .models import User, Event, Venue, Resource, EventResource, Registration, TechRider
+from .seed import init_db
+from .services.scheduling import (
+    check_placement, find_conflicts_for_schedule, active_registrations_count,
+    event_end, event_block_start,
+)
+from .services.bridge import to_input, apply_schedule, FESTIVAL_START, FESTIVAL_END
+from .services.algorithm import build_baseline, build_optimized, hard_violations, _idle_score
+from .services.demo_data import load_demo_data
+
+app = FastAPI(title="Система управления фестивалем")
+app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+app.add_middleware(SessionMiddleware, secret_key=os.environ.get("FESTIVAL_SECRET", "dev-secret-change-in-prod-2026"))
+
+@app.on_event("startup")
+def on_startup():
+    init_db()
+
+def current_user(request: Request, db: Session = Depends(get_db)):
+    s = read_session(request)
+    if not s:
+        return None
+    return db.get(User, s.get("uid"))
+
+def require_user(request: Request, db: Session = Depends(get_db)):
+    u = current_user(request, db)
+    if not u:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    return u
+
+def require_organizer(request: Request, db: Session = Depends(get_db)):
+    u = require_user(request, db)
+    if u.role != "organizer":
+        raise HTTPException(status_code=403, detail="Доступ только для организатора")
+    return u
+
+def flash(request: Request, message: str, kind: str = "info"):
+    request.session.setdefault("flash", []).append({"message": message, "kind": kind})
+
+def pop_flash(request: Request):
+    return request.session.pop("flash", [])
+
+def base_ctx(request: Request, db: Session, user, **kwargs):
+    ctx = {"request": request, "user": user, "flash": pop_flash(request)}
+    ctx.update(kwargs)
+    return ctx
+
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request, db: Session = Depends(get_db)):
+    user = current_user(request, db)
+    return templates.TemplateResponse("index.html", base_ctx(request, db, user))
+
+@app.get("/register", response_class=HTMLResponse)
+def register_form(request: Request, db: Session = Depends(get_db)):
+    user = current_user(request, db)
+    return templates.TemplateResponse("register.html", base_ctx(request, db, user))
+
+@app.post("/register")
+def register(request: Request, full_name: str = Form(...), email: str = Form(...),
+             password: str = Form(...), role: str = Form("visitor"), db: Session = Depends(get_db)):
+    if role not in ("visitor", "organizer"):
+        raise HTTPException(400, "Недопустимая роль")
+    if len(password) < 6:
+        flash(request, "Пароль должен быть не короче 6 символов", "error")
+        return RedirectResponse("/register", status_code=303)
+    if db.query(User).filter(User.email == email.strip().lower()).first():
+        flash(request, "Пользователь с такой почтой уже существует", "error")
+        return RedirectResponse("/register", status_code=303)
+    u = User(full_name=full_name.strip(), email=email.strip().lower(),
+             password_hash=hash_password(password), role=role)
+    db.add(u)
+    db.commit()
+    flash(request, "Регистрация успешна. Войдите в систему.", "success")
+    return RedirectResponse("/login", status_code=303)
+
+@app.get("/login", response_class=HTMLResponse)
+def login_form(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse("login.html", base_ctx(request, db, current_user(request, db)))
+
+@app.post("/login")
+def login(request: Request, email: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
+    u = db.query(User).filter(User.email == email.strip().lower()).first()
+    if not u or not verify_password(password, u.password_hash):
+        flash(request, "Неверная почта или пароль", "error")
+        return RedirectResponse("/login", status_code=303)
+    resp = RedirectResponse("/schedule", status_code=303)
+    resp.set_cookie("fest_session", create_session(u.id, u.role), httponly=True, samesite="lax")
+    return resp
+
+@app.post("/logout")
+def logout():
+    resp = RedirectResponse("/", status_code=303)
+    resp.delete_cookie("fest_session")
+    return resp
+
+# ---------- Pages ----------
+@app.get("/schedule", response_class=HTMLResponse)
+def schedule_page(request: Request, venue_id: int | None = None, date: str | None = None,
+                  db: Session = Depends(get_db)):
+    """AI-agent task #3: schedule page with venue & date filters."""
+    user = current_user(request, db)
+    q = db.query(Event).filter(Event.status == "scheduled", Event.start_time.is_not(None))
+    if venue_id:
+        q = q.filter(Event.venue_id == venue_id)
+    if date:
+        try:
+            d = datetime.strptime(date, "%Y-%m-%d").date()
+            q = q.filter(Event.start_time >= datetime.combine(d, datetime.min.time()),
+                         Event.start_time < datetime.combine(d, datetime.max.time()))
+        except ValueError:
+            flash(request, "Некорректный формат даты", "error")
+    events = q.order_by(Event.start_time).all()
+    venues = db.query(Venue).all()
+    unplaced = db.query(Event).filter(Event.status == "unplaced").all()
+    conflicts = find_conflicts_for_schedule(db)
+    return templates.TemplateResponse("schedule.html", base_ctx(
+        request, db, user, events=events, venues=venues,
+        unplaced=unplaced, conflicts=conflicts,
+        selected_venue=venue_id, selected_date=date or "",
+        dates=["2026-07-10", "2026-07-11", "2026-07-12"],
+    ))
+
+@app.get("/program", response_class=HTMLResponse)
+def program_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse("program.html", base_ctx(
+        request, db, current_user(request, db),
+        events=db.query(Event).all(), resources=db.query(Resource).all()))
+
+@app.get("/venues", response_class=HTMLResponse)
+def venues_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse("venues.html", base_ctx(
+        request, db, current_user(request, db),
+        venues=db.query(Venue).all(), resources=db.query(Resource).all()))
+
+@app.get("/my-registrations", response_class=HTMLResponse)
+def my_registrations_page(request: Request, db: Session = Depends(get_db)):
+    user = current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=303)
+    regs = db.query(Registration).filter(Registration.user_id == user.id, Registration.status == "active").all()
+    return templates.TemplateResponse("my_registrations.html", base_ctx(request, db, user, regs=regs))
+
+@app.get("/organizer", response_class=HTMLResponse)
+def organizer_page(request: Request, db: Session = Depends(get_db)):
+    user = current_user(request, db)
+    if not user or user.role != "organizer":
+        flash(request, "Доступ только для организатора", "error")
+        return RedirectResponse("/login", status_code=303)
+    inp = to_input(db)
+    base = build_baseline(inp)
+    opt = build_optimized(inp)
+    return templates.TemplateResponse("organizer.html", base_ctx(
+        request, db, user,
+        events=db.query(Event).all(), venues=db.query(Venue).all(), resources=db.query(Resource).all(),
+        conflicts=find_conflicts_for_schedule(db),
+        base_placed=len(base.placements), base_idle=_idle_score(inp, base),
+        opt_placed=len(opt.placements), opt_idle=_idle_score(inp, opt),
+        base_violations=hard_violations(inp, base), opt_violations=hard_violations(inp, opt),
+        opt_preview={eid: (db.get(Venue, p.venue_id).name, p.start.strftime("%d.%m %H:%M")) for eid, p in opt.placements.items()},
+        preview_available=True,
+    ))
+
+# ---------- Organizer APIs ----------
+@app.post("/api/demo/load")
+def api_load_demo(request: Request, conflict_mode: bool = False, user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    result = load_demo_data(db, conflict_mode=conflict_mode)
+    return {"ok": True, **result}
+
+@app.post("/api/venues")
+def api_create_venue(name: str = Form(...), capacity: int = Form(...), location: str = Form(""),
+                     is_active: bool = Form(True), description: str = Form(""),
+                     user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    if capacity <= 0:
+        raise HTTPException(400, "Вместимость должна быть положительной")
+    if db.query(Venue).filter(Venue.name == name).first():
+        raise HTTPException(400, "Площадка с таким названием уже существует")
+    v = Venue(name=name, capacity=capacity, location=location, is_active=is_active, description=description)
+    db.add(v); db.commit()
+    return {"ok": True, "id": v.id}
+
+@app.post("/api/venues/{venue_id}/toggle")
+def api_toggle_venue(venue_id: int, user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    v = db.get(Venue, venue_id)
+    if not v:
+        raise HTTPException(404, "Площадка не найдена")
+    # prevent disabling venue with scheduled events via simple check
+    if v.is_active and db.query(Event).filter(Event.venue_id == v.id, Event.status == "scheduled").count() > 0:
+        raise HTTPException(409, "На площадке есть запланированные мероприятия — сначала перенесите их")
+    v.is_active = not v.is_active
+    db.commit()
+    return {"ok": True, "is_active": v.is_active}
+
+@app.post("/api/resources")
+def api_create_resource(name: str = Form(...), total_quantity: int = Form(1), kind: str = Form("equipment"),
+                        user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    if total_quantity < 1:
+        raise HTTPException(400, "Количество должно быть ≥ 1")
+    r = Resource(name=name, total_quantity=total_quantity, kind=kind)
+    db.add(r); db.commit()
+    return {"ok": True, "id": r.id}
+
+@app.post("/api/events")
+def api_create_event(title: str = Form(...), description: str = Form(""), genre: str = Form(""),
+                     speaker: str = Form(""), duration_minutes: int = Form(60), required_capacity: int = Form(0),
+                     sound_check_minutes: int = Form(0), needs_sound: bool = Form(True),
+                     needs_light: bool = Form(False), needs_projector: bool = Form(False),
+                     resource_ids: list[int] = Form([]),
+                     user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    if duration_minutes < 15 or duration_minutes > 600:
+        raise HTTPException(400, "Длительность должна быть от 15 до 600 минут")
+    ev = Event(title=title, description=description, genre=genre, speaker=speaker,
+               duration_minutes=duration_minutes, required_capacity=required_capacity, status="draft")
+    db.add(ev); db.flush()
+    db.add(TechRider(event_id=ev.id, sound_check_minutes=sound_check_minutes, needs_sound=needs_sound,
+                     needs_light=needs_light, needs_projector=needs_projector))
+    for rid in resource_ids:
+        db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=1))
+    db.commit()
+    return {"ok": True, "id": ev.id}
+
+@app.post("/api/events/{event_id}/resources")
+def api_set_event_resources(event_id: int, resource_ids: list[int] = Form([]),
+                            user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(404)
+    db.query(EventResource).filter(EventResource.event_id == event_id).delete()
+    for rid in set(resource_ids):
+        db.add(EventResource(event_id=event_id, resource_id=rid, quantity=1))
+    db.commit()
+    return {"ok": True}
+
+@app.post("/api/events/{event_id}/confirm-rider")
+def api_confirm_rider(event_id: int, contact_name: str = Form(""), contact_phone: str = Form(""),
+                      stage_notes: str = Form(""), user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    """Thematic process: confirm tech rider with performer (music festival)."""
+    ev = db.get(Event, event_id)
+    if not ev or not ev.tech_rider:
+        raise HTTPException(404)
+    ev.tech_rider.contact_name = contact_name
+    ev.tech_rider.contact_phone = contact_phone
+    ev.tech_rider.stage_notes = (stage_notes + " [райдер согласован]").strip()
+    db.commit()
+    return {"ok": True, "status": "confirmed"}
+
+@app.post("/api/events/{event_id}/manual-place")
+def api_manual_place(event_id: int, venue_id: int = Form(...), start_time: str = Form(...),
+                     user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(404)
+    try:
+        start = datetime.fromisoformat(start_time)
+    except ValueError:
+        raise HTTPException(400, "Некорректное время (формат YYYY-MM-DDTHH:MM)")
+    conflicts = check_placement(db, ev, venue_id, start)
+    if conflicts:
+        raise HTTPException(409, {"conflicts": [c.message for c in conflicts]})
+    ev.venue_id = venue_id
+    ev.start_time = start
+    ev.end_time = event_end(ev)
+    ev.status = "scheduled"
+    db.commit()
+    return {"ok": True}
+
+@app.post("/api/events/{event_id}/move")
+def api_move_event(event_id: int, venue_id: int = Form(...), start_time: str = Form(...),
+                   user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    return api_manual_place(event_id, venue_id, start_time, user, db)
+
+@app.post("/api/move")
+def api_move_form(event_id: int = Form(...), venue_id: int = Form(...), start_time: str = Form(...),
+                  user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    return api_manual_place(event_id, venue_id, start_time, user, db)
+
+@app.post("/api/cancel")
+def api_cancel_form(event_id: int = Form(...), user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    return api_set_status(event_id, "cancelled", user, db)
+
+@app.post("/api/events/{event_id}/status")
+def api_set_status(event_id: int, status: str = Form(...),
+                   user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    if status not in ("draft", "scheduled", "cancelled", "completed", "unplaced"):
+        raise HTTPException(400)
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(404)
+    if status == "scheduled" and (not ev.venue_id or not ev.start_time):
+        raise HTTPException(409, "Для статуса «запланировано» укажите площадку и время")
+    if status == "cancelled":
+        # cascade: cancel registrations, release venue/resource automatically because status != scheduled
+        for reg in ev.registrations:
+            if reg.status == "active":
+                reg.status = "cancelled"
+        ev.venue_id = None
+        ev.start_time = None
+        ev.end_time = None
+    ev.status = status
+    db.commit()
+    return {"ok": True, "status": status}
+
+@app.post("/api/schedule/generate")
+def api_generate_schedule(mode: str = Form("optimized"),
+                          user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    inp = to_input(db)
+    result = build_optimized(inp) if mode == "optimized" else build_baseline(inp)
+    apply_schedule(db, result)
+    return {
+        "ok": True, "mode": mode, "placed": len(result.placements),
+        "total": len(inp.events),
+        "complete": len(result.placements) == len(inp.events),
+        "unplaced": [{"id": eid, "title": next(e.title for e in inp.events if e.id == eid), "reasons": reasons}
+                     for eid, reasons in result.unplaced.items()],
+        "violations": hard_violations(inp, result),
+        "baseline": {"placed": len(build_baseline(inp).placements)},
+        "optimized_idle": _idle_score(inp, result),
+    }
+
+@app.post("/api/conflicts/scan")
+def api_scan_conflicts(user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    return {"ok": True, "conflicts": find_conflicts_for_schedule(db),
+            "unplaced": [{"id": e.id, "title": e.title} for e in db.query(Event).filter(Event.status == "unplaced").all()]}
+
+# ---------- Visitor APIs ----------
+@app.post("/api/events/{event_id}/register")
+def api_register(event_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    if user.role != "visitor":
+        raise HTTPException(403, "Регистрация на мероприятия доступна только посетителям")
+    ev = db.get(Event, event_id)
+    if not ev or ev.status != "scheduled":
+        raise HTTPException(409, "Мероприятие не запланировано")
+    existing = db.query(Registration).filter(Registration.user_id == user.id, Registration.event_id == event_id).first()
+    if existing and existing.status == "active":
+        raise HTTPException(409, "Вы уже зарегистрированы на это мероприятие")
+    cap = ev.venue.capacity if ev.venue else 0
+    count = active_registrations_count(db, event_id)
+    if count >= cap:
+        raise HTTPException(409, "Нет свободных мест")
+    reg = existing or Registration(user_id=user.id, event_id=event_id)
+    reg.status = "active"
+    db.add(reg)
+    db.commit()
+    return {"ok": True, "remaining": cap - count - 1}
+
+@app.post("/api/events/{event_id}/unregister")
+def api_unregister(event_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    reg = db.query(Registration).filter(Registration.user_id == user.id, Registration.event_id == event_id).first()
+    if not reg or reg.status != "active":
+        raise HTTPException(404, "Активная регистрация не найдена")
+    reg.status = "cancelled"
+    db.commit()
+    return {"ok": True}
+
+@app.get("/api/state")
+def api_state(db: Session = Depends(get_db)):
+    return {"events": len(db.query(Event).all()), "venues": len(db.query(Venue).all())}
