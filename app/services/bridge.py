@@ -1,5 +1,5 @@
 ﻿from __future__ import annotations
-"""Bridge between DB models and the pure scheduling algorithm."""
+# Перекладываем данные между таблицами БД и алгоритмом, который про БД ничего не знает.
 from datetime import datetime
 from sqlalchemy.orm import Session
 from .algorithm import (
@@ -8,6 +8,8 @@ from .algorithm import (
 )
 from ..models import Event, Venue, Resource, EventResource
 
+# Даты фестиваля пока фиксируем на два дня с небольшим запасом по времени.
+# TODO: вынести в отдельную таблицу настроек, если будем делать несколько фестивалей.
 FESTIVAL_START = datetime(2026, 7, 10, 10, 0)
 FESTIVAL_END = datetime(2026, 7, 12, 23, 0)
 
@@ -33,7 +35,7 @@ def to_input(db: Session) -> SchedulerInput:
                           day_start=FESTIVAL_START, day_end=FESTIVAL_END)
 
 def apply_schedule(db: Session, result: ScheduleResult) -> None:
-    """Persist placements, unplaced reasons, registrations cleanup and resource usage.""" 
+    # Записываем расстановку в БД; у неразмещённых снимаем регистрации и чистим причины.
     from ..services.scheduling import active_registrations_count
     for e in db.query(Event).all():
         if e.status in ("cancelled", "completed"):
@@ -49,7 +51,7 @@ def apply_schedule(db: Session, result: ScheduleResult) -> None:
             e.start_time = None
             e.end_time = None
             e.status = "unplaced"
-            # cancel registrations for unplaced events
+            # У неразмещённых выступлений снимаем регистрации
             for reg in e.registrations:
                 if reg.status == "active":
                     reg.status = "cancelled"

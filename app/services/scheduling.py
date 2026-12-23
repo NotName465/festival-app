@@ -1,4 +1,8 @@
-﻿from __future__ import annotations
+﻿# Проверки ограничений для уже составленного расписания и ручных переносов.
+# Нюанс, на котором мы сначала попались: ресурсы нельзя просто суммировать по всем
+# выступлениям, попавшим в интервал — если одно кончается до начала другого,
+# пересечения нет. Поэтому считаем пиковую одновременную занятость по точкам.
+from __future__ import annotations
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from typing import Optional
@@ -29,7 +33,7 @@ def event_end(ev: Event) -> Optional[datetime]:
     return ev.start_time + timedelta(minutes=ev.duration_minutes)
 
 def event_block_start(ev: Event) -> Optional[datetime]:
-    """Thematic constraint: venue blocked earlier for soundcheck."""
+    # Саундчек занимает площадку до начала выступления.
     if ev.start_time is None:
         return None
     sc = ev.tech_rider.sound_check_minutes if ev.tech_rider else 0
@@ -39,10 +43,8 @@ def overlaps(a_start, a_end, b_start, b_end) -> bool:
     return a_start < b_end and b_start < a_end
 
 def get_resource_usage(db: Session, resource_id: int, start: datetime, end: datetime, exclude_event_id: int | None = None) -> int:
-    """Peak simultaneous usage of a resource in [start, end) across scheduled events.
-
-    Resource occupation includes soundcheck block (thematic rule for music festival).
-    """
+    # Пиковая одновременная занятость ресурса на интервале [start, end).
+    # Саундчек тоже занимает оборудование.
     q = (
         select(Event, EventResource.quantity)
         .join(EventResource, EventResource.event_id == Event.id)
@@ -81,11 +83,11 @@ def venue_conflicts(db: Session, ev: Event, venue_id: int, start: datetime, end:
         conflicts.append(Conflict("venue_inactive", f"Площадка '{venue.name}' недоступна (неактивна)", ev.id))
     if ev.required_capacity > venue.capacity:
         conflicts.append(Conflict("capacity_venue", f"Требуемая вместимость ({ev.required_capacity}) превышает вместимость площадки '{venue.name}' ({venue.capacity})", ev.id))
-    # thematic: soundcheck block
+    # Блокируем сцену с начала саундчека
     block_start = start - timedelta(minutes=(ev.tech_rider.sound_check_minutes if ev.tech_rider else 0))
     if block_start < FESTIVAL_START or end > FESTIVAL_END:
         conflicts.append(Conflict("outside_window", f"Мероприятие выходит за рамки фестиваля ({FESTIVAL_START:%d.%m %H:%M} - {FESTIVAL_END:%d.%m %H:%M}) с учётом саундчека", ev.id))
-    # overlap with other events on same venue (including their soundcheck blocks)
+    # Пересечения на одной сцене (учитываем чужие саундчеки)
     others = db.query(Event).filter(Event.venue_id == venue_id, Event.status == "scheduled", Event.start_time.is_not(None)).all()
     for other in others:
         if ignore_event_id and other.id == ignore_event_id:
@@ -94,7 +96,7 @@ def venue_conflicts(db: Session, ev: Event, venue_id: int, start: datetime, end:
         o_end = event_end(other)
         if o_start and o_end and overlaps(block_start, end, o_start, o_end):
             conflicts.append(Conflict("venue_overlap", f"Пересечение с '{other.title}' на площадке '{venue.name}' ({o_start:%d.%m %H:%M}-{o_end:%d.%m %H:%M} с учётом саундчека)", ev.id, other.id))
-    # performer conflict (thematic realism): same speaker cannot perform at overlapping times anywhere
+    # Наше тематическое правило: один исполнитель не бывает в двух местах одновременно
     if ev.speaker:
         speaker_events = db.query(Event).filter(Event.status == "scheduled", Event.start_time.is_not(None), Event.speaker == ev.speaker).all()
         for other in speaker_events:
@@ -124,19 +126,15 @@ def check_placement(db: Session, ev: Event, venue_id: int, start: datetime) -> l
     conflicts = []
     conflicts.extend(venue_conflicts(db, ev, venue_id, start, end, ignore_event_id=ev.id))
     conflicts.extend(resource_conflicts(db, ev, start, end, ignore_event_id=ev.id))
-    # capacity vs registrations? not needed for placement but good rule
     return conflicts
 
 def find_conflicts_for_schedule(db: Session) -> list[dict]:
-    """Scan all scheduled events and report conflicts."""
+    # Проходим по всем запланированным выступлениям и собираем конфликты.
     events = db.query(Event).filter(Event.status == "scheduled", Event.start_time.is_not(None), Event.venue_id.is_not(None)).all()
     report = []
     for ev in events:
         issues = check_placement(db, ev, ev.venue_id, ev.start_time)
-        # check_placement compares against others including itself ignored; but we also want to detect mutual overlaps once
-        # Also detect registrations over venue capacity
-        if ev.venue and ev.required_capacity > ev.venue.capacity:
-            pass # already included
+        # Дополнительно проверяем, не записалось ли зрителей больше, чем вмещает сцена
         reg_count = active_registrations_count(db, ev.id)
         cap = ev.venue.capacity if ev.venue else 0
         if cap and reg_count > cap:
@@ -147,8 +145,7 @@ def find_conflicts_for_schedule(db: Session) -> list[dict]:
                 "title": ev.title,
                 "issues": [{"kind": c.kind, "message": c.message, "related_event_id": c.related_event_id} for c in issues]
             })
-    # also find duplicates/overlaps more explicitly (pairwise) for clarity
-    # pairwise venue overlaps
+    # Парами показываем пересечения на сцене с обеих сторон — так удобнее читать отчёт
     by_venue = {}
     for ev in events:
         by_venue.setdefault(ev.venue_id, []).append(ev)
@@ -160,21 +157,18 @@ def find_conflicts_for_schedule(db: Session) -> list[dict]:
                 a_s, a_e = event_block_start(a), event_end(a)
                 b_s, b_e = event_block_start(b), event_end(b)
                 if a_s and a_e and b_s and b_e and overlaps(a_s, a_e, b_s, b_e):
-                    # ensure reported
+                    # Не дублируем одинаковые сообщения
                     msg = f"Пересечение на одной площадке: '{a.title}' и '{b.title}'"
                     _ensure_report(report, a, "venue_overlap_pair", msg, b.id)
                     _ensure_report(report, b, "venue_overlap_pair", msg, a.id)
-    # resource overuse
+    # Проверка перегрузки оборудования на интервале каждого выступления
     resources = db.query(Resource).all()
     for res in resources:
-        # check each scheduled event interval
         for ev in events:
             links = [l for l in ev.resource_links if l.resource_id == res.id]
             if not links:
                 continue
-            qty = sum(l.quantity for l in links)
             used = get_resource_usage(db, res.id, event_block_start(ev), event_end(ev), exclude_event_id=None)
-            # used includes ev itself and considers soundcheck blocks; compare to total
             if used > res.total_quantity:
                 _ensure_report(report, ev, "resource_overbook_pair", f"Перегрузка ресурса '{res.name}': используется {used} из {res.total_quantity}", None)
     return report
@@ -188,7 +182,7 @@ def _ensure_report(report, ev, kind, message, related_id):
     report.append({"event_id": ev.id, "title": ev.title, "issues": [{"kind": kind, "message": message, "related_event_id": related_id}]})
 
 def collect_unplaced(db: Session) -> list[dict]:
-    # events not scheduled or cancelled? unplaced = status draft or explicitly marked? We'll use status != scheduled and != cancelled as unplaced candidates, but better: status == 'draft' or 'unplaced'
+    # Неразмещённые — это выступления в статусе draft или unplaced
     rows = db.query(Event).filter(Event.status.in_(["draft", "unplaced"])).all()
     result = []
     for ev in rows:

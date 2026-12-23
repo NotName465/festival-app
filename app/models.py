@@ -58,7 +58,7 @@ class Event(Base):
     tech_rider: Mapped["TechRider | None"] = relationship(back_populates="event", cascade="all, delete-orphan", uselist=False)
 
 class TechRider(Base):
-    """Additional thematic entity for a music festival: tech rider / stage requirements."""
+    # Наша дополнительная сущность: технический райдер выступления.
     __tablename__ = "tech_riders"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), unique=True)

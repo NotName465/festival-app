@@ -1,5 +1,5 @@
 ﻿(function(){
-  const toast = document.createElement('div'); toast.id='toast'; document.body.appendChild(toast);
+  const toast = document.createElement('div'); toast.id='msg'; document.body.appendChild(toast);
   function show(msg, isErr){ toast.textContent = msg; toast.className = isErr ? 'error' : ''; toast.style.display='block'; setTimeout(()=>toast.style.display='none', 4500); }
   async function postForm(form){
     const fd = new FormData(form);

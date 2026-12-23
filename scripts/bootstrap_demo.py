@@ -1,5 +1,5 @@
 ﻿from __future__ import annotations
-"""Idempotent bootstrap used by install.sh (deterministic part of AI-agent task)."""
+# Загрузка демо-данных при установке (install.sh). Повторный запуск ничего не дублирует.
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.seed import init_db

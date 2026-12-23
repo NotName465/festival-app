@@ -1,4 +1,6 @@
-﻿from fastapi.testclient import TestClient
+﻿import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from fastapi.testclient import TestClient
 from app.main import app
 from app.db import SessionLocal
 from app.services.demo_data import load_demo_data

@@ -1,66 +1,67 @@
 ﻿{% extends "base.html" %}
-{% block title %}Расписание · Звуковая волна{% endblock %}
+{% block title %}Расписание · Набережная{% endblock %}
 {% block content %}
-<h1>Расписание фестиваля</h1>
-<div class="card">
+<h1>Расписание</h1>
+
+<div class="box">
   <form method="get" action="/schedule" class="filters">
     <label>Площадка
       <select name="venue_id">
-        <option value="">Все площадки</option>
+        <option value="">все площадки</option>
         {% for v in venues %}<option value="{{ v.id }}" {% if selected_venue == v.id %}selected{% endif %}>{{ v.name }}</option>{% endfor %}
       </select>
     </label>
-    <label>Дата
+    <label>День
       <select name="date">
-        <option value="">Все даты</option>
+        <option value="">все дни</option>
         {% for d in dates %}<option value="{{ d }}" {% if selected_date == d %}selected{% endif %}>{{ d }}</option>{% endfor %}
       </select>
     </label>
-    <button class="btn" type="submit">Применить</button>
-    <a class="btn ghost" href="/schedule">Сбросить</a>
+    <button class="btn" type="submit">Показать</button>
+    <a class="btn sec" href="/schedule">Сбросить</a>
   </form>
 </div>
 
 {% if conflicts %}
-<section class="card danger">
-  <h2>Обнаруженные конфликты расписания</h2>
+<section class="box bad">
+  <h2>Конфликты в расписании</h2>
   <ul>
     {% for c in conflicts %}<li><strong>{{ c.title }}</strong>: {% for i in c.issues %}{{ i.message }}{% if not loop.last %}; {% endif %}{% endfor %}</li>{% endfor %}
   </ul>
 </section>
 {% endif %}
 
-<section class="card">
-  <h2>Запланированные мероприятия ({{ events|length }})</h2>
+<section class="box">
+  <h2>Запланировано: {{ events|length }}</h2>
   {% if events %}
   <table>
-    <thead><tr><th>Начало</th><th>Окончание</th><th>Мероприятие</th><th>Площадка</th><th>Исполнитель</th><th>Жанр</th><th>Мест</th><th>Действие</th></tr></thead>
+    <thead><tr><th>Начало</th><th>Конец</th><th>Мероприятие</th><th>Площадка</th><th>Участник</th><th>Жанр</th><th>Вместимость</th><th></th></tr></thead>
     <tbody>
     {% for e in events %}
       <tr>
         <td>{{ e.start_time.strftime('%d.%m %H:%M') }}</td>
         <td>{{ e.end_time.strftime('%H:%M') if e.end_time else '' }}</td>
-        <td><strong>{{ e.title }}</strong><br><span class="muted">{{ e.duration_minutes }} мин{% if e.tech_rider and e.tech_rider.sound_check_minutes %}, саундчек {{ e.tech_rider.sound_check_minutes }} мин{% endif %}</span></td>
+        <td><strong>{{ e.title }}</strong><br><span class="note">{{ e.duration_minutes }} мин{% if e.tech_rider and e.tech_rider.sound_check_minutes %}, саундчек {{ e.tech_rider.sound_check_minutes }} мин{% endif %}</span></td>
         <td>{{ e.venue.name if e.venue else '—' }}</td>
         <td>{{ e.speaker }}</td>
         <td>{{ e.genre }}</td>
         <td>{{ e.venue.capacity if e.venue else 0 }}</td>
         <td>{% if user and user.role == 'visitor' %}
-          <button class="btn small js-register" data-id="{{ e.id }}">Записаться</button>
+          <button class="btn sm js-register" data-id="{{ e.id }}">Записаться</button>
         {% else %}—{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="muted">Нет запланированных мероприятий по выбранным фильтрам.</p>{% endif %}
+  {% else %}<p class="note">По этим фильтрам ничего нет.</p>{% endif %}
 </section>
 
 {% if unplaced %}
-<section class="card warning">
-  <h2>Неразмещённые мероприятия ({{ unplaced|length }})</h2>
-  <p class="muted">Полное расписание не построено. Ниже приведены мероприятия, для которых не найден допустимый слот.</p>
+<section class="box warn">
+  <h2>Не разместились: {{ unplaced|length }}</h2>
+  <p class="note">Эти выступления не вошли в расписание — расписание получилось неполным.</p>
   <ul>
-    {% for e in unplaced %}<li><strong>{{ e.title }}</strong> — требуется {{ e.required_capacity }} мест, {{ e.duration_minutes }} мин{% if e.tech_rider %}, саундчек {{ e.tech_rider.sound_check_minutes }} мин{% endif %}</li>{% endfor %}
+    {% for e in unplaced %}<li><strong>{{ e.title }}</strong> — нужно {{ e.required_capacity }} мест, {{ e.duration_minutes }} мин{% if e.tech_rider %}, саундчек {{ e.tech_rider.sound_check_minutes }} мин{% endif %}</li>{% endfor %}
   </ul>
 </section>
 {% endif %}

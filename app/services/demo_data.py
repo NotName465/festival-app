@@ -1,5 +1,8 @@
 ﻿from __future__ import annotations
-"""Demo data loader for the Music Festival 'Звукeurы' (AI-agent task #1)."""
+# Демо-набор для отладки и показа жюри.
+# Обычный вариант: 8 выступлений разных жанров, одна площадка на реконструкции
+# и 3 комплекта оборудования. Конфликтный вариант: добавляем кучу больших сетов,
+# которые помещаются только на Главную сцену — полного решения заведомо нет.
 from datetime import datetime
 from sqlalchemy.orm import Session
 from ..models import User, Venue, Resource, Event, EventResource, TechRider, Registration
@@ -7,7 +10,7 @@ from ..auth import hash_password
 from ..services.scheduling import check_placement
 
 def load_demo_data(db: Session, conflict_mode: bool = False) -> dict:
-    """Idempotent loader. conflict_mode=True creates a dataset where full placement is impossible."""
+    # Если данные уже есть, не трогаем их. conflict_mode добавляет заведомо неразрешимый набор.
     if db.query(Event).count() > 0:
         return {"status": "already_loaded", "events": db.query(Event).count()}
     if db.query(User).count() == 0:
@@ -36,7 +39,7 @@ def load_demo_data(db: Session, conflict_mode: bool = False) -> dict:
 
     specs = [
         ("Открытие фестиваля", "Торжественное открытие", "Церемония", "Оркестр «Горизонт»", 60, 300, "Главная сцена", ["Звуковая установка", "Световое оборудование"], 15, True, False),
-        ("Электро-сет «Ночной город»", "Вечерний электронный сет", "Электроника", "DJ Aurora", 90, 400, "Главная сцена", ["Звуковая установка", "Световое оборудование"], 20, True, True),
+        ("Электро-сет «Ночной город»", "Вечерний электронный сет", "Электроника", "Диджей Антон", 90, 400, "Главная сцена", ["Звуковая установка", "Световое оборудование"], 20, True, True),
         ("Акустический концерт", "Живой акустический концерт", "Акустика", "Трио «Север»", 60, 140, "Малая сцена", ["Звуковая установка"], 15, True, False),
         ("Лекция «История синтезатора»", "Лекция и демонстрация", "Лекция", "А. Волков", 45, 50, "Лаборатория звука", ["Проектор"], 0, False, True),
         ("Мастер-класс по микшированию", "Практический мастер-класс", "Мастер-класс", "И. Соколов", 60, 40, "Лаборатория звука", ["Звуковая установка"], 0, False, False),
@@ -45,8 +48,8 @@ def load_demo_data(db: Session, conflict_mode: bool = False) -> dict:
         ("Финальный гала-концерт", "Закрытие фестиваля", "Финал", "Все участники", 90, 450, "Главная сцена", ["Звуковая установка", "Световое оборудование"], 30, True, True),
     ]
     if conflict_mode:
-        # Deliberately unsolvable: many large events that fit only Главная сцена (500)
-        # and require scarce lighting -> full placement is impossible.
+        # Крупные сеты на 480 мест помещаются только на Главную сцену,
+        # а света всего один комплект — всем вместе точно не встать.
         specs += [(f"Сет-дубль №{i}", "Дополнительный крупный сет", "Электроника", f"Джойнт {i}",
                    120, 480, "Главная сцена", ["Звуковая установка", "Световое оборудование"],
                    20, True, True) for i in range(1, 36)]
@@ -61,6 +64,6 @@ def load_demo_data(db: Session, conflict_mode: bool = False) -> dict:
                          stage_notes=f"Саундчек {sc} мин, площадка: {vname}", contact_name=speaker))
         for rn in rnames:
             db.add(EventResource(event_id=ev.id, resource_id=res[rn].id, quantity=1))
-        # store desired venue as a hint in description? no: algorithm decides. But we keep vname in tech rider notes.
+        # Желаемую площадку не задаём: алгоритм сам выбирает по вместимости и свободному времени.
     db.commit()
     return {"status": "loaded", "events": len(specs), "venues": len(venues), "resources": len(resources)}

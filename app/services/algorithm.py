@@ -1,17 +1,15 @@
 ﻿from __future__ import annotations
-"""Core scheduling algorithm (pure Python, no DB dependencies).
-
-Baseline: placement in original order, earliest feasible slot (greedy by input order).
-Optimized: multi-order greedy + local improvement on a single criterion:
-  maximize number of placed events first, then minimize total idle time of used venues
-  (gaps between soundcheck/start and last end, from festival opening).
-Hard constraints:
-  - venue active & capacity
-  - festival time window
-  - no time overlap on venue (including thematic soundcheck block)
-  - resource quantity availability
-  - same performer/speaker cannot be in two overlapping blocks (thematic)
-"""
+# Алгоритм расписания. Здесь нет обращений к БД — только списки/словари,
+# чтобы можно было гонять эксперименты на сгенерированных наборах.
+#
+# Идея простая: сначала пробуем расставить по нескольким разумным порядкам
+# (длинные первые, сложные по вместимости, дефицитные по оборудованию),
+# потом пытаемся подвинуть уже размещённые выступления пораньше.
+# Каждый кандидат прогоняется через _reason_check, поэтому нарушений не бывает.
+# Если ничего не подходит — событие падает в unplaced с текстом причины.
+#
+# База для сравнения: самая простая расстановка «по порядку, по часам,
+# первая свободная площадка» — примерно так мы и делали бы вручную в Excel.
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Iterable
@@ -96,28 +94,28 @@ def _reason_check(inp: SchedulerInput, ev: EventData, venue: VenueData, start: d
         reasons.append("выход за временные рамки фестиваля / саундчек до открытия")
     if ev.locked_venue_id and ev.locked_venue_id != venue.id:
         reasons.append("закреплена за другой площадкой")
-    # venue occupancy (include soundcheck blocks)
+    # Занятость сцены с учётом саундчеков
     for pid, p in placements.items():
         other = by_id[pid]
         if p.venue_id == venue.id:
             if _overlaps(block0, end, p.block_start, p.end):
                 reasons.append(f"пересечение на площадке «{venue.name}» с «{other.title}»")
                 break
-    # performer conflict
+    # Один исполнитель не может совпасть сам с собой по времени
     if ev.speaker:
         for pid, p in placements.items():
             other = by_id[pid]
             if other.speaker == ev.speaker and _overlaps(block0, end, p.block_start, p.end):
                 reasons.append(f"исполнитель «{ev.speaker}» занят в «{other.title}»")
                 break
-    # resource quantities
+    # Проверка оборудования: смотрим пик на границах интервалов
     for rid, need in ev.resource_needs.items():
         res = next((r for r in inp.resources if r.id == rid), None)
         if res is None:
             reasons.append(f"ресурс #{rid} отсутствует")
             continue
         peak = 0
-        # sweep: for each minute boundary relevant, compute total usage overlapping interval
+        # Собираем все границы интервалов и ищем максимум одновременного использования
         points = {block0, end}
         for pid, p in placements.items():
             other = by_id[pid]
@@ -187,8 +185,8 @@ def _run_greedy(inp: SchedulerInput, ordered_events: list[EventData], slots: lis
     return res
 
 def _idle_score(inp: SchedulerInput, result: ScheduleResult) -> float:
-    """Idle minutes on used venues: from festival opening until last event end,
-    minus occupied event durations (soundcheck counts as occupied preparation)."""
+    # Простой площадок: от начала фестиваля до конца последнего выступления
+    # минус время, когда площадка реально занята (саундчек тоже считаем занятым).
     by_id = {e.id: e for e in inp.events}
     used_venues = {p.venue_id for p in result.placements.values()}
     idle = 0.0
@@ -203,7 +201,7 @@ def _idle_score(inp: SchedulerInput, result: ScheduleResult) -> float:
     return idle
 
 def _quality(inp: SchedulerInput, result: ScheduleResult) -> tuple[int, float]:
-    """Higher is better: primary = placed count, secondary = -idle minutes."""
+    # Чем больше, тем лучше: сначала количество размещенных, потом меньше простой.
     return (len(result.placements), -_idle_score(inp, result))
 
 def _is_better(inp, a: ScheduleResult, b: ScheduleResult) -> bool:
@@ -214,15 +212,15 @@ def _orders(inp: SchedulerInput) -> list[list[EventData]]:
     def key_scarce(e):
         return (-sum(scarce.get(r, 0) for r in e.resource_needs), -e.duration_minutes, -e.required_capacity)
     return [
-        list(inp.events),  # baseline order
-        sorted(inp.events, key=lambda e: (-e.duration_minutes, -e.required_capacity)),  # longest first
-        sorted(inp.events, key=lambda e: (-e.required_capacity, -e.duration_minutes)),  # most demanding venue
-        sorted(inp.events, key=key_scarce),  # scarce resources first
-        sorted(inp.events, key=lambda e: (e.duration_minutes, e.required_capacity)),  # shortest first
+        list(inp.events),  # как записано в программе
+        sorted(inp.events, key=lambda e: (-e.duration_minutes, -e.required_capacity)),  # сначала длинные
+        sorted(inp.events, key=lambda e: (-e.required_capacity, -e.duration_minutes)),  # сначала требовательные к сцене
+        sorted(inp.events, key=key_scarce),  # сначала те, кому нужен редкий свет/звук
+        sorted(inp.events, key=lambda e: (e.duration_minutes, e.required_capacity)),  # сначала короткие
     ]
 
 def build_baseline(inp: SchedulerInput) -> ScheduleResult:
-    """Baseline: fixed hourly grid (60 min), original program order, first-fit by capacity."""
+    # Простой способ для сравнения: шаг 1 час, порядок как в программе, первая подходящая сцена.
     slots = _slots(inp.day_start, inp.day_end, step=60)
     venues = sorted(inp.venues, key=lambda v: (-v.capacity, v.id))
     return _run_greedy(inp, list(inp.events), slots, venues)
@@ -240,7 +238,7 @@ def build_optimized(inp: SchedulerInput) -> ScheduleResult:
             cand = _run_greedy(inp, ordered, slots, venues)
             if _is_better(inp, cand, best):
                 best = cand
-    # local improvement: try relocating each placed event to an earlier/other slot
+    # Локальное улучшение: пробуем сдвинуть каждое выступление на более раннее время / другую сцену
     by_id = {e.id: e for e in inp.events}
     improved = True
     rounds = 0
@@ -272,7 +270,7 @@ def build_optimized(inp: SchedulerInput) -> ScheduleResult:
     return best
 
 def hard_violations(inp: SchedulerInput, result: ScheduleResult) -> dict[str, int]:
-    """Count hard constraint violations by type for placed events. Must be 0."""
+    # Считаем нарушения жёстких ограничений по видам; у корректного расписания везде 0.
     by_id = {e.id: e for e in inp.events}
     counts = {"venue_missing": 0, "venue_inactive": 0, "capacity": 0, "window": 0, "venue_overlap": 0, "speaker_overlap": 0, "resource": 0}
     venue_map = {v.id: v for v in inp.venues}
@@ -300,7 +298,7 @@ def hard_violations(inp: SchedulerInput, result: ScheduleResult) -> dict[str, in
             if res is None:
                 counts["resource"] += 1
                 continue
-            # peak simultaneous usage within this event's block (sweep line)
+            # Пиковая занятость внутри блока этого выступления
             points = {p.block_start, p.end}
             for oid, op in result.placements.items():
                 if _overlaps(p.block_start, p.end, op.block_start, op.end):

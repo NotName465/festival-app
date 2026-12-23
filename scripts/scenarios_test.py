@@ -1,8 +1,6 @@
 from __future__ import annotations
-"""Checks the main and conflict scenarios via FastAPI TestClient.
-
-Writes docs/scenarios_results.md with expected and actual results.
-"""
+# Прогон основных и конфликтных сценариев через TestClient.
+# Результат (ожидалось / получилось) записываем в docs/scenarios_results.md.
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -103,16 +101,19 @@ def main():
         for i in range(max(0, cap - existing)):
             db.add(User(full_name=f"Посетитель {i}", email=f"fill{i}@fest.local", password_hash=hash_password("vis12345"), role="visitor"))
         db.commit()
-        visitors = db.query(User).filter(User.role == "visitor").all()[:cap]
+        visitors = db.query(User).filter(User.role == "visitor").order_by(User.id).limit(cap).all()
         db.query(Registration).filter(Registration.event_id == tid).delete()
         for u in visitors:
             db.add(Registration(user_id=u.id, event_id=tid, status="active"))
         db.commit()
         db.close()
+        # Берём посетителя, которого точно нет среди записанных
         client.post("/logout")
-        client.post("/login", data={"email":"new@fest.local","password":"pass12345"}, follow_redirects=False)
+        client.post("/register", data={"full_name":"Лишний Посетитель","email":"overflow@fest.local","password":"pass12345","role":"visitor"}, follow_redirects=False)
+        client.post("/login", data={"email":"overflow@fest.local","password":"pass12345"}, follow_redirects=False)
         r = client.post(f"/api/events/{tid}/register")
-        check("Отказ при отсутствии свободных мест", "409", f"{r.status_code} {r.json().get('detail')}", r.status_code == 409)
+        check("Отказ при отсутствии свободных мест", "409 Нет свободных мест", f"{r.status_code} {r.json().get('detail')}",
+              r.status_code == 409 and r.json().get("detail") == "Нет свободных мест")
 
         # conflict dataset (impossible full placement)
         client.post("/logout")
@@ -130,9 +131,9 @@ def main():
         r = client.post("/api/conflicts/scan")
         check("Сканирование конфликтов", "200 ok", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
 
-        # restore normal demo data
+        # restore clean demo data (also remove temporary fill* users created above)
         db = SessionLocal()
-        clear_db(db, clear_users=False)
+        clear_db(db)
         load_demo_data(db)
         db.close()
         client.post("/api/schedule/generate", data={"mode":"optimized"})

@@ -1,23 +1,23 @@
 ﻿{% extends "base.html" %}
-{% block title %}Мои записи · Звуковая волна{% endblock %}
+{% block title %}Мои записи · Набережная{% endblock %}
 {% block content %}
-<h1>Мои записи на мероприятия</h1>
-<section class="card">
+<h1>Мои записи</h1>
+<section class="box">
   {% if regs %}
   <table>
-    <thead><tr><th>Мероприятие</th><th>Время</th><th>Площадка</th><th>Действие</th></tr></thead>
+    <thead><tr><th>Мероприятие</th><th>Начало</th><th>Площадка</th><th></th></tr></thead>
     <tbody>
     {% for r in regs %}
       <tr>
         <td><strong>{{ r.event.title }}</strong></td>
         <td>{{ r.event.start_time.strftime('%d.%m %H:%M') if r.event.start_time else '—' }}</td>
         <td>{{ r.event.venue.name if r.event.venue else '—' }}</td>
-        <td><button class="btn small js-unregister" data-id="{{ r.event_id }}">Отменить запись</button></td>
+        <td><button class="btn sm sec js-unregister" data-id="{{ r.event_id }}">Отменить</button></td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="muted">У вас пока нет активных записей. <a href="/schedule">Выберите мероприятие</a>.</p>{% endif %}
+  {% else %}<p class="note">Пока ничего нет. <a href="/schedule">Посмотреть расписание</a>.</p>{% endif %}
 </section>
 {% endblock %}
 {% block scripts %}<script>window.FEST_ROLE = "{{ user.role if user else '' }}";</script>{% endblock %}

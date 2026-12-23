@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Autonomous installer for «Система управления фестивалем»
-# Target: clean Debian 13.7 (2 cores, 4 GB RAM, 15 GB SSD), sudo with apt access.
-# Usage: sudo bash install.sh   (or: REPO_URL=https://... sudo bash install.sh)
+# Установка на чистый Debian 13.7 (2 ядра, 4 ГБ ОЗУ, 15 ГБ SSD).
+# Запуск: sudo bash install.sh
+# Либо из другого каталога: REPO_URL=https://... sudo bash install.sh
 set -euo pipefail
 
 APP_USER="${SUDO_USER:-$(whoami)}"
@@ -12,35 +12,34 @@ OPENCODE_MODEL="${OPENCODE_MODEL:-opencode/beam-free}"
 OPENCODE_FALLBACK="${OPENCODE_FALLBACK:-opencode/deepseek-v4.1-flash-free}"
 LOG_DIR="/var/log/festival-app"
 
-echo "=== [1/7] Installing system packages ==="
+echo "[1/7] Ставим системные пакеты..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates sudo
 
-echo "=== [2/7] Obtaining source code ==="
+echo "[2/7] Берём исходники..."
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SCRIPT_DIR/app/main.py" ]]; then
-    # Running from an already cloned repository
     APP_DIR="$SCRIPT_DIR"
     if git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        git -C "$APP_DIR" pull --ff-only >/dev/null 2>&1 || echo "Git pull skipped (offline or no upstream)."
+        git -C "$APP_DIR" pull --ff-only >/dev/null 2>&1 || echo "  pull пропущен (нет upstream или нет сети)"
     fi
 else
     if [[ -z "$REPO_URL" ]]; then
-        echo "ERROR: REPO_URL is not set and install.sh is not run from the repository." >&2
+        echo "ОШИБКА: не задан REPO_URL, а install.sh запущен не из репозитория" >&2
         exit 1
     fi
     rm -rf "$APP_DIR"
     git clone --depth 1 "$REPO_URL" "$APP_DIR"
 fi
 
-echo "=== [3/7] Creating Python virtual environment and installing dependencies ==="
+echo "[3/7] Виртуальное окружение и зависимости Python..."
 python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install --disable-pip-version-check --no-cache-dir -r "$APP_DIR/requirements.txt"
 mkdir -p "$APP_DIR/data" "$LOG_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR" "$LOG_DIR"
 
-echo "=== [4/7] Installing and configuring opencode CLI ==="
+echo "[4/7] Ставим opencode..."
 if ! command -v opencode >/dev/null 2>&1; then
     curl -fsSL https://opencode.ai/install | bash
 fi
@@ -48,8 +47,8 @@ export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 if [[ -f "$HOME/.local/bin/opencode" ]] && ! command -v opencode >/dev/null 2>&1; then
     ln -sf "$HOME/.local/bin/opencode" /usr/local/bin/opencode
 fi
-command -v opencode || { echo "ERROR: opencode was not installed" >&2; exit 1; }
-# Allow non-interactive opencode CLI execution for the installer user
+command -v opencode || { echo "ОШИБКА: opencode не установился" >&2; exit 1; }
+# Конфиг, чтобы opencode run работал без диалога
 mkdir -p "$HOME/.config/opencode"
 cat > "$HOME/.config/opencode/opencode.json" <<'JSON'
 {
@@ -63,11 +62,11 @@ cat > "$HOME/.config/opencode/opencode.json" <<'JSON'
 JSON
 chown -R "$APP_USER:$APP_USER" "$HOME/.config/opencode"
 
-echo "=== [5/7] Installing systemd service ==="
+echo "[5/7] Регистрируем systemd-сервис..."
 SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 cat > /etc/systemd/system/festival-app.service <<SERVICE
 [Unit]
-Description=Festival Management System (FastAPI)
+Description=Festival "Naberezhnaya" (FastAPI)
 After=network.target
 
 [Service]
@@ -90,35 +89,36 @@ for i in $(seq 1 30); do
     if curl -fsS "http://127.0.0.1:$PORT/api/state" >/dev/null 2>&1; then break; fi
     sleep 1
 done
-curl -fsS "http://127.0.0.1:$PORT/api/state" || { echo "ERROR: application did not start" >&2; exit 1; }
+curl -fsS "http://127.0.0.1:$PORT/api/state" || { echo "ОШИБКА: приложение не поднялось" >&2; exit 1; }
+echo
 
-echo "=== [6/7] Bootstrapping demo data (deterministic) ==="
+echo "[6/7] Загружаем демо-данные..."
 sudo -u "$APP_USER" env FESTIVAL_DB="$APP_DIR/data/app.db" \
     "$APP_DIR/.venv/bin/python" "$APP_DIR/scripts/bootstrap_demo.py"
 
-echo "=== [7/7] Running opencode CLI for AI-agent operations ==="
+echo "[7/7] Запускаем проверки через opencode..."
 PROMPT="$(cat "$APP_DIR/scripts/opencode_prompt.txt")"
 cd "$APP_DIR"
 OPENCODE_RAN=0
 for MODEL in "$OPENCODE_MODEL" "$OPENCODE_FALLBACK"; do
     if sudo -u "$APP_USER" env PATH="$HOME/.local/bin:/usr/local/bin:$PATH" \
         opencode run --model "$MODEL" "$PROMPT" > "$LOG_DIR/opencode_install.log" 2>&1; then
-        echo "opencode completed with model $MODEL"
+        echo "  opencode отработал на модели $MODEL"
         OPENCODE_RAN=1
         break
     else
-        echo "opencode with $MODEL failed, trying fallback (see $LOG_DIR/opencode_install.log)"
+        echo "  модель $MODEL не ответила, пробуем запасную (лог: $LOG_DIR/opencode_install.log)"
     fi
 done
 if [[ "$OPENCODE_RAN" -eq 0 ]]; then
-    echo "WARNING: opencode CLI did not complete; application and demo data are still operational." >&2
+    echo "ПРЕДУПРЕЖДЕНИЕ: opencode не завершился, но приложение и демо-данные работают." >&2
     tail -n 20 "$LOG_DIR/opencode_install.log" >&2 || true
 fi
 
 echo
-echo "=== Installation finished ==="
-echo "URL: http://<host>:$PORT"
-echo "Organizer: organizer@fest.local / org12345"
-echo "Visitor:   visitor@fest.local / vis12345"
-echo "OpenCode log: $LOG_DIR/opencode_install.log"
-echo "Application log: journalctl -u festival-app -f"
+echo "=== Готово ==="
+echo "Адрес: http://<host>:$PORT"
+echo "Организатор: organizer@fest.local / org12345"
+echo "Посетитель:  visitor@fest.local / vis12345"
+echo "Лог opencode: $LOG_DIR/opencode_install.log"
+echo "Лог сервера: journalctl -u festival-app -f"

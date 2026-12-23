@@ -1,4 +1,6 @@
-﻿from __future__ import annotations
+﻿# Основной файл сервера: страницы, вход/роли и API.
+# Все проверки прав и бизнес-правил держим здесь и в services/, чтобы обойти их через браузер не получилось.
+from __future__ import annotations
 from datetime import datetime
 from fastapi import FastAPI, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
@@ -20,9 +22,11 @@ from .services.bridge import to_input, apply_schedule, FESTIVAL_START, FESTIVAL_
 from .services.algorithm import build_baseline, build_optimized, hard_violations, _idle_score
 from .services.demo_data import load_demo_data
 
-app = FastAPI(title="Система управления фестивалем")
+app = FastAPI(title="Фестиваль «Набережная»")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+# Внимание: SessionMiddleware уже использует cookie "session" для flash-сообщений,
+# поэтому нашу авторизационную куку назвали fest_session, иначе они перезаписывают друг друга.
 app.add_middleware(SessionMiddleware, secret_key=os.environ.get("FESTIVAL_SECRET", "dev-secret-change-in-prod-2026"))
 
 @app.on_event("startup")
@@ -106,11 +110,11 @@ def logout():
     resp.delete_cookie("fest_session")
     return resp
 
-# ---------- Pages ----------
+# ---------- Страницы ----------
 @app.get("/schedule", response_class=HTMLResponse)
 def schedule_page(request: Request, venue_id: int | None = None, date: str | None = None,
                   db: Session = Depends(get_db)):
-    """AI-agent task #3: schedule page with venue & date filters."""
+    """Расписание с отбором по площадке и дню."""
     user = current_user(request, db)
     q = db.query(Event).filter(Event.status == "scheduled", Event.start_time.is_not(None))
     if venue_id:
@@ -173,7 +177,7 @@ def organizer_page(request: Request, db: Session = Depends(get_db)):
         preview_available=True,
     ))
 
-# ---------- Organizer APIs ----------
+# ---------- API для организатора ----------
 @app.post("/api/demo/load")
 def api_load_demo(request: Request, conflict_mode: bool = False, user: User = Depends(require_organizer), db: Session = Depends(get_db)):
     result = load_demo_data(db, conflict_mode=conflict_mode)
@@ -196,7 +200,7 @@ def api_toggle_venue(venue_id: int, user: User = Depends(require_organizer), db:
     v = db.get(Venue, venue_id)
     if not v:
         raise HTTPException(404, "Площадка не найдена")
-    # prevent disabling venue with scheduled events via simple check
+    # Не даём закрыть сцену, на которую уже поставлены выступления
     if v.is_active and db.query(Event).filter(Event.venue_id == v.id, Event.status == "scheduled").count() > 0:
         raise HTTPException(409, "На площадке есть запланированные мероприятия — сначала перенесите их")
     v.is_active = not v.is_active
@@ -246,7 +250,7 @@ def api_set_event_resources(event_id: int, resource_ids: list[int] = Form([]),
 @app.post("/api/events/{event_id}/confirm-rider")
 def api_confirm_rider(event_id: int, contact_name: str = Form(""), contact_phone: str = Form(""),
                       stage_notes: str = Form(""), user: User = Depends(require_organizer), db: Session = Depends(get_db)):
-    """Thematic process: confirm tech rider with performer (music festival)."""
+    # Согласование технического райдера с исполнителем.
     ev = db.get(Event, event_id)
     if not ev or not ev.tech_rider:
         raise HTTPException(404)
@@ -266,6 +270,8 @@ def api_manual_place(event_id: int, venue_id: int = Form(...), start_time: str =
         start = datetime.fromisoformat(start_time)
     except ValueError:
         raise HTTPException(400, "Некорректное время (формат YYYY-MM-DDTHH:MM)")
+    # Сначала всё проверяем, и только потом меняем запись в БД:
+    # полного расписания с конфликтом быть не должно.
     conflicts = check_placement(db, ev, venue_id, start)
     if conflicts:
         raise HTTPException(409, {"conflicts": [c.message for c in conflicts]})
@@ -301,7 +307,7 @@ def api_set_status(event_id: int, status: str = Form(...),
     if status == "scheduled" and (not ev.venue_id or not ev.start_time):
         raise HTTPException(409, "Для статуса «запланировано» укажите площадку и время")
     if status == "cancelled":
-        # cascade: cancel registrations, release venue/resource automatically because status != scheduled
+        # Вместе с выступлением снимаем регистрации; сцена и оборудование освобождаются автоматически
         for reg in ev.registrations:
             if reg.status == "active":
                 reg.status = "cancelled"
@@ -334,7 +340,7 @@ def api_scan_conflicts(user: User = Depends(require_organizer), db: Session = De
     return {"ok": True, "conflicts": find_conflicts_for_schedule(db),
             "unplaced": [{"id": e.id, "title": e.title} for e in db.query(Event).filter(Event.status == "unplaced").all()]}
 
-# ---------- Visitor APIs ----------
+# ---------- API для посетителя ----------
 @app.post("/api/events/{event_id}/register")
 def api_register(event_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
     if user.role != "visitor":
@@ -342,6 +348,8 @@ def api_register(event_id: int, user: User = Depends(require_user), db: Session 
     ev = db.get(Event, event_id)
     if not ev or ev.status != "scheduled":
         raise HTTPException(409, "Мероприятие не запланировано")
+    # Отменённую регистрацию можно переиспользовать, а активную — никак нельзя дублировать
+    # (в таблице ещё и уникальный индекс на пару user_id/event_id стоит).
     existing = db.query(Registration).filter(Registration.user_id == user.id, Registration.event_id == event_id).first()
     if existing and existing.status == "active":
         raise HTTPException(409, "Вы уже зарегистрированы на это мероприятие")

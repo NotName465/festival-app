@@ -1,51 +1,54 @@
 ﻿{% extends "base.html" %}
-{% block title %}Площадки и ресурсы · Звуковая волна{% endblock %}
+{% block title %}Площадки и оборудование · Набережная{% endblock %}
 {% block content %}
-<h1>Площадки и ресурсы</h1>
+<h1>Площадки и оборудование</h1>
+
 {% if user and user.role == 'organizer' %}
-<div class="grid-2">
-  <section class="card">
-    <h2>Добавить площадку</h2>
+<div class="two">
+  <section class="box">
+    <h2>Новая площадка</h2>
     <form method="post" action="/api/venues" class="form js-ajax" data-reload="true">
       <label>Название <input name="name" required></label>
       <label>Вместимость <input type="number" name="capacity" min="1" required></label>
-      <label>Расположение <input name="location"></label>
-      <label class="checkline"><input type="checkbox" name="is_active" checked> Доступна</label>
+      <label>Где находится <input name="location"></label>
+      <label class="check"><input type="checkbox" name="is_active" checked> открыта</label>
       <button class="btn" type="submit">Добавить</button>
     </form>
   </section>
-  <section class="card">
-    <h2>Добавить ресурс</h2>
+  <section class="box">
+    <h2>Новое оборудование</h2>
     <form method="post" action="/api/resources" class="form js-ajax" data-reload="true">
       <label>Название <input name="name" required></label>
-      <label>Количество <input type="number" name="total_quantity" value="1" min="1" required></label>
+      <label>Сколько штук <input type="number" name="total_quantity" value="1" min="1" required></label>
       <label>Вид <input name="kind" value="equipment"></label>
       <button class="btn" type="submit">Добавить</button>
     </form>
   </section>
 </div>
 {% endif %}
-<section class="card">
+
+<section class="box">
   <h2>Площадки</h2>
   <table>
-    <thead><tr><th>Название</th><th>Вместимость</th><th>Расположение</th><th>Доступность</th>{% if user and user.role == 'organizer' %}<th>Действие</th>{% endif %}</tr></thead>
+    <thead><tr><th>Название</th><th>Вместимость</th><th>Место</th><th>Состояние</th>{% if user and user.role == 'organizer' %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for v in venues %}
       <tr>
-        <td><strong>{{ v.name }}</strong><br><span class="muted">{{ v.description }}</span></td>
+        <td><strong>{{ v.name }}</strong><br><span class="note">{{ v.description }}</span></td>
         <td>{{ v.capacity }}</td>
         <td>{{ v.location }}</td>
-        <td><span class="badge {{ 'ok' if v.is_active else 'bad' }}">{{ 'доступна' if v.is_active else 'недоступна' }}</span></td>
+        <td><span class="tag {{ 'free' if v.is_active else 'busy' }}">{{ 'открыта' if v.is_active else 'закрыта' }}</span></td>
         {% if user and user.role == 'organizer' %}
-        <td><form method="post" action="/api/venues/{{ v.id }}/toggle" class="js-ajax" data-reload="true"><button class="btn small" type="submit">{{ 'Отключить' if v.is_active else 'Включить' }}</button></form></td>
+        <td><form method="post" action="/api/venues/{{ v.id }}/toggle" class="js-ajax" data-reload="true"><button class="btn sm sec" type="submit">{{ 'закрыть' if v.is_active else 'открыть' }}</button></form></td>
         {% endif %}
       </tr>
     {% endfor %}
     </tbody>
   </table>
 </section>
-<section class="card">
-  <h2>Ресурсы (оборудование)</h2>
+
+<section class="box">
+  <h2>Оборудование</h2>
   <table>
     <thead><tr><th>Название</th><th>Вид</th><th>Всего</th></tr></thead>
     <tbody>
