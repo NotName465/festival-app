@@ -2,7 +2,7 @@
 В репозитории лежат три навыка в .opencode/skills/ — demo-data, schedule-conflicts и schedule-ui. Пользуйся ими.
 
 Нужно проверить то, что по ТЗ закреплено за opencode:
-1) демо-данные на месте (программа, площадки, оборудование, посетители, райдеры): python3 scripts/bootstrap_demo.py;
+1) демо-данные на месте (программа, площадки, оборудование, посетители, райдеры): .venv/bin/python scripts/bootstrap_demo.py;
 2) модуль поиска конфликтов и вывода неразмещённых выступлений: POST /api/conflicts/scan под organizer@fest.local / org12345, загляни в app/services/scheduling.py;
 3) страница расписания с фильтрами по площадке и дате: GET /schedule?venue_id=1&date=2026-07-10 и app/templates/schedule.html.
 

@@ -50,6 +50,7 @@ class Event(Base):
     start_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     end_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     venue_id: Mapped[int | None] = mapped_column(ForeignKey("venues.id"), nullable=True)
+    unplaced_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     venue: Mapped[Venue | None] = relationship(back_populates="events")

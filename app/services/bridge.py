@@ -46,11 +46,13 @@ def apply_schedule(db: Session, result: ScheduleResult) -> None:
             e.start_time = p.start
             e.end_time = p.end
             e.status = "scheduled"
+            e.unplaced_reason = ""
         else:
             e.venue_id = None
             e.start_time = None
             e.end_time = None
             e.status = "unplaced"
+            e.unplaced_reason = "; ".join(result.unplaced.get(e.id, ["нет свободного временного интервала с учётом всех ограничений"]))
             # У неразмещённых выступлений снимаем регистрации
             for reg in e.registrations:
                 if reg.status == "active":

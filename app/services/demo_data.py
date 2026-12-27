@@ -9,10 +9,15 @@ from ..models import User, Venue, Resource, Event, EventResource, TechRider, Reg
 from ..auth import hash_password
 from ..services.scheduling import check_placement
 
-def load_demo_data(db: Session, conflict_mode: bool = False) -> dict:
-    # Если данные уже есть, не трогаем их. conflict_mode добавляет заведомо неразрешимый набор.
+def load_demo_data(db: Session, conflict_mode: bool = False, reset: bool = False) -> dict:
+    # При обычном запуске (установка, bootstrap_demo.py) данные не перезаписываем.
+    # Кнопки на странице организатора передают reset=True, чтобы переключить набор.
     if db.query(Event).count() > 0:
-        return {"status": "already_loaded", "events": db.query(Event).count()}
+        if not reset:
+            return {"status": "already_loaded", "events": db.query(Event).count()}
+        for model in (Registration, TechRider, EventResource, Event, Venue, Resource):
+            db.query(model).delete()
+        db.commit()
     if db.query(User).count() == 0:
         db.add_all([
             User(full_name="Организатор Фестиваля", email="organizer@fest.local", password_hash=hash_password("org12345"), role="organizer"),

@@ -112,30 +112,58 @@ def main():
                             d["idle_minutes"], d["quality"]])
 
     labels = [r["dataset"] for r in rows]
-    x = range(len(labels))
+    x = list(range(len(labels)))
     fig, ax = plt.subplots(figsize=(8, 4.5))
     ax.plot(x, [r["baseline"]["time_ms"] for r in rows], marker="o", label="Простой способ")
     ax.plot(x, [r["optimized"]["time_ms"] for r in rows], marker="s", label="Наш алгоритм")
-    ax.set_xticks(list(x)); ax.set_xticklabels(labels)
-    ax.set_xlabel("Число выступлений"); ax.set_ylabel("Время работы, мс")
+    for i, r in enumerate(rows):
+        ax.annotate(f"{r['optimized']['time_ms']:.0f}", (i, r["optimized"]["time_ms"]),
+                    textcoords="offset points", xytext=(0, 7), ha="center", fontsize=8)
+        ax.annotate(f"{r['baseline']['time_ms']:.0f}", (i, r["baseline"]["time_ms"]),
+                    textcoords="offset points", xytext=(0, -12), ha="center", fontsize=8)
+    ax.set_yscale("log")
+    ax.set_xticks(x); ax.set_xticklabels(labels)
+    ax.set_xlabel("Число выступлений"); ax.set_ylabel("Время работы, мс (логарифмическая шкала)")
     ax.set_title("Сколько времени занимает построение расписания")
-    ax.grid(alpha=0.3); ax.legend()
+    ax.grid(alpha=0.3, which="both"); ax.legend()
     fig.tight_layout(); fig.savefig(os.path.join(DOCS, "fig_runtime.png"), dpi=140); plt.close(fig)
+
+    # График сравнения качества: значения Q для базового и нашего решения + ΔQ.
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    base_q = [r["baseline"]["quality"] for r in rows]
+    opt_q = [r["optimized"]["quality"] for r in rows]
+    width = 0.35
+    ax.bar([i - width/2 for i in x], base_q, width, label="Простой способ")
+    ax.bar([i + width/2 for i in x], opt_q, width, label="Наш алгоритм")
+    for i, r in enumerate(rows):
+        ax.annotate(f"ΔQ = {r['quality_delta']:+.0f}", (i, opt_q[i]),
+                    textcoords="offset points", xytext=(0, 5), ha="center", fontsize=8)
+    lo, hi = min(base_q + opt_q), max(base_q + opt_q)
+    ax.set_ylim(lo - (hi - lo) * 0.25, hi + (hi - lo) * 0.45)
+    ax.set_xticks(x); ax.set_xticklabels(labels)
+    ax.set_xlabel("Размер набора")
+    ax.set_ylabel("Качество Q = 100000 × размещено − простой, мин (больше — лучше)")
+    ax.set_title("Сравнение качества с базовым решением\n(шкала Q обрезана для наглядности)")
+    ax.grid(axis="y", alpha=0.3); ax.legend()
+    fig.tight_layout(); fig.savefig(os.path.join(DOCS, "fig_quality.png"), dpi=140); plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8, 4.5))
     bars = [r["baseline"]["idle_minutes"] for r in rows]
     opts = [r["optimized"]["idle_minutes"] for r in rows]
-    width = 0.35
     ax.bar([i - width/2 for i in x], bars, width, label="Простой способ")
     ax.bar([i + width/2 for i in x], opts, width, label="Наш алгоритм")
-    ax.set_xticks(list(x)); ax.set_xticklabels(labels)
+    ax.set_xticks(x); ax.set_xticklabels(labels)
     ax.set_xlabel("Размер набора"); ax.set_ylabel("Простой площадок, мин (меньше — лучше)")
     ax.set_title("Сколько пустого времени остаётся на сценах")
     ax.grid(axis="y", alpha=0.3); ax.legend()
-    fig.tight_layout(); fig.savefig(os.path.join(DOCS, "fig_quality.png"), dpi=140); plt.close(fig)
+    fig.tight_layout(); fig.savefig(os.path.join(DOCS, "fig_idle.png"), dpi=140); plt.close(fig)
+
+    c = conflict["optimized"]
+    examples = [f"{u['title']}: {', '.join(u['reasons'])}" for u in c["unplaced"][:4]]
+    distinct_reasons = sorted({r for u in c["unplaced"] for r in u["reasons"]})
 
     lines = ["# Замеры алгоритма расписания", "",
-             "Чтобы сравнить наш алгоритм с простым ручным способом, прогнали оба на одинаковых наборах данных. Скрипт `scripts/experiment.py` сам генерирует наборы (`random.Random(42)`), поэтому всё можно пересчитать в любой момент и получить те же числа.", "",
+             "Чтобы сравнить наш алгоритм с простым ручным способом, прогнали оба на одинаковых наборах данных. Скрипт `scripts/experiment.py` сам генерирует наборы (`random.Random(42 + idx)` для трёх размеров и `random.Random(99)` для конфликтного), поэтому всё можно пересчитать в любой момент и получить те же числа.", "",
              "## Как ставили эксперимент", "",
              f"- Для замеров взяли один день фестиваля: {DAY_START:%d.%m.%Y}, с {DAY_START:%H:%M} до {DAY_END:%H:%M}. Настоящее окно расписания в приложении шире (10–12 июля), но для сравнения двух способов один день удобнее — меньше лишних переменных.",
              "- Простой способ: идём по программе сверху вниз, ставим на ближайший целый час, берём первую подходящую площадку по убыванию вместимости. Примерно так мы бы и расставляли вручную в таблице.",
@@ -149,7 +177,6 @@ def main():
         b, o = r["baseline"], r["optimized"]
         lines.append(f"| {r['dataset']} | {r['events']} | {r['venues']} | {r['resources']} | {b['time_ms']} / {o['time_ms']} | {b['completeness_pct']} / {o['completeness_pct']} | {b['quality']:.0f} / {o['quality']:.0f} | {r['quality_delta']:+.0f} | {sum(b['violations'].values())} / {sum(o['violations'].values())} | {b['idle_minutes']} → {o['idle_minutes']} |")
     last = rows[-1]["optimized"]
-    c = conflict["optimized"]
     vkeys = list(rows[0]["baseline"]["violations"].keys())
     vnames = {"venue_missing": "Нет площадки", "venue_inactive": "Закрытая", "capacity": "Вместимость",
               "window": "Окно", "venue_overlap": "Сцена", "speaker_overlap": "Исполнитель", "resource": "Ресурс"}
@@ -169,10 +196,11 @@ def main():
               f"- {conflict['events']} выступлений, {conflict['venues']} площадки, {conflict['resources']} комплект оборудования.",
               f"- Разместилось {c['placed']} из {c['total']} ({c['completeness_pct']} %), {len(c['unplaced'])} не разместились.",
               f"- Нарушений ограничений: {sum(c['violations'].values())}.",
-              "- Причины у неразмещённых (примеры): " + "; ".join(f"{u['title']}: {', '.join(u['reasons'])}" for u in c["unplaced"][:4]) + ".",
+              "- Причины у неразмещённых (примеры): " + "; ".join(examples) + ".",
+              "- Всего различных формулировок причин у неразмещённых: " + str(len(distinct_reasons)) + " (" + ", ".join(distinct_reasons) + ").",
               "", "Здесь важно не то, что получилось неполное расписание, а то, что мы его честно таким и показываем: отдельный список `unplaced` с причинами, без попытки «впихнуть» выступления через нарушение правил.", "",
               "## Графики", "",
-              "![Время работы](fig_runtime.png)", "", "![Сравнение качества](fig_quality.png)", "",
+              "![Время работы](fig_runtime.png)", "", "![Сравнение качества Q](fig_quality.png)", "", "![Простой площадок](fig_idle.png)", "",
               "## Короткие выводы", "",
               "1. Нарушений жёстких ограничений нет ни в одном прогоне — все нули.",
               "2. На каждом размере наш вариант размещает не меньше, чем простой, а простой площадок снижает заметно (например, с " + f"{rows[-1]['baseline']['idle_minutes']}" + " до " + f"{last['idle_minutes']}" + " минут на большом наборе).",

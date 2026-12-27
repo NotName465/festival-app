@@ -8,6 +8,7 @@
     <h2>Демо-данные</h2>
     <p class="note">Заполняем программу, площадки, оборудование и зрителей, чтобы было на чём потренироваться. Те же данные загружаются при установке.</p>
     <form method="post" action="/api/demo/load" class="js-ajax" data-reload="true">
+      <input type="hidden" name="reset" value="true">
       <button class="btn" type="submit">Загрузить обычный набор</button>
       <button class="btn sec" type="submit" name="conflict_mode" value="true">Загрузить набор, где всё не поместится</button>
     </form>
@@ -45,6 +46,14 @@
 <section class="box bad">
   <h2>Нашли конфликты</h2>
   <ul>{% for c in conflicts %}<li><strong>{{ c.title }}</strong>: {% for i in c.issues %}{{ i.message }}{% if not loop.last %}; {% endif %}{% endfor %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if unplaced %}
+<section class="box warn">
+  <h2>Не разместились: {{ unplaced|length }}</h2>
+  <p class="note">Расписание неполное. Причины по каждому выступлению:</p>
+  <ul>{% for u in unplaced %}<li><strong>{{ u.title }}</strong> — {{ u.reasons }}</li>{% endfor %}</ul>
 </section>
 {% endif %}
 

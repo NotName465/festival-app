@@ -26,7 +26,7 @@
       </bpmn:lane>
     </bpmn:laneSet>
     <bpmn:startEvent id="Start_Org" name="Открытие фестивальной смены"/>
-    <bpmn:task id="Task_Data" name="Создать площадки, ресурсы и программу"/>
+    <bpmn:task id="Task_Data" name="Создать и изменить площадки, ресурсы и программу"/>
     <bpmn:task id="Task_Rider" name="Согласовать технический райдер (саундчек, звук, свет)"/>
     <bpmn:task id="Task_RunAlgo" name="Запустить алгоритм расписания"/>
     <bpmn:task id="Task_Correct" name="Скорректировать ограничения / перенести вручную"/>
@@ -51,7 +51,7 @@
         <bpmn:flowNodeRef>Task_Reject</bpmn:flowNodeRef>
       </bpmn:lane>
     </bpmn:laneSet>
-    <bpmn:task id="Task_Validate" name="Проверить ограничения БР-1..БР-6"/>
+    <bpmn:task id="Task_Validate" name="Проверить ограничения БР-1..БР-10"/>
     <bpmn:exclusiveGateway id="GW_Complete" name="Все размещены?"/>
     <bpmn:task id="Task_SaveFull" name="Сохранить полное расписание (scheduled)"/>
     <bpmn:task id="Task_SavePartial" name="Сохранить unplaced + причины (частичное)"/>

@@ -10,6 +10,10 @@ APP_DIR="${APP_DIR:-/opt/festival-app}"
 PORT="${PORT:-8000}"
 OPENCODE_MODEL="${OPENCODE_MODEL:-opencode/beam-free}"
 OPENCODE_FALLBACK="${OPENCODE_FALLBACK:-opencode/deepseek-v4.1-flash-free}"
+# Все free-модели из ТЗ, по порядку; установщик пробует их, пока одна не ответит.
+OPENCODE_MODELS="${OPENCODE_MODELS:-$OPENCODE_MODEL $OPENCODE_FALLBACK opencode/flint-40b-free opencode/glm-5.3-flash-free opencode/iceman-free opencode/inkling-2-small-free opencode/longcat-2.5-free opencode/mimo-v2.6-flash-free opencode/minimax-m3.1-flash-free opencode/nemotron-3.5-lightning-free opencode/nemotron-3.5-super-vl-free}"
+OPENCODE_MAX_ATTEMPTS="${OPENCODE_MAX_ATTEMPTS:-4}"
+OPENCODE_TIMEOUT="${OPENCODE_TIMEOUT:-300}"
 LOG_DIR="/var/log/festival-app"
 
 echo "[1/7] Ставим системные пакеты..."
@@ -22,7 +26,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SCRIPT_DIR/app/main.py" ]]; then
     APP_DIR="$SCRIPT_DIR"
     if git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        git -C "$APP_DIR" pull --ff-only >/dev/null 2>&1 || echo "  pull пропущен (нет upstream или нет сети)"
+        if [[ "$APP_USER" != "root" ]]; then
+            sudo -u "$APP_USER" git -C "$APP_DIR" pull --ff-only >/dev/null 2>&1 || echo "  pull пропущен (нет upstream или нет сети)"
+        else
+            git -C "$APP_DIR" pull --ff-only >/dev/null 2>&1 || echo "  pull пропущен (нет upstream или нет сети)"
+        fi
     fi
 else
     if [[ -z "$REPO_URL" ]]; then
@@ -43,10 +51,14 @@ echo "[4/7] Ставим opencode..."
 if ! command -v opencode >/dev/null 2>&1; then
     curl -fsSL https://opencode.ai/install | bash
 fi
-export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
-if [[ -f "$HOME/.local/bin/opencode" ]] && ! command -v opencode >/dev/null 2>&1; then
-    ln -sf "$HOME/.local/bin/opencode" /usr/local/bin/opencode
+# Ставим бинарник в /usr/local/bin, чтобы он был доступен APP_USER
+# (симлинк на ~/.local/bin из-под root не сработает при правах /root 700).
+if [[ ! -x /usr/local/bin/opencode ]]; then
+    OPENC_BIN="$(command -v opencode || true)"
+    if [[ -z "$OPENC_BIN" && -f "$HOME/.local/bin/opencode" ]]; then OPENC_BIN="$HOME/.local/bin/opencode"; fi
+    if [[ -n "$OPENC_BIN" ]]; then install -m 755 "$OPENC_BIN" /usr/local/bin/opencode; fi
 fi
+export PATH="/usr/local/bin:$PATH"
 command -v opencode || { echo "ОШИБКА: opencode не установился" >&2; exit 1; }
 # Конфиг кладём в домашнюю папку того пользователя, от которого пойдёт opencode run
 USER_HOME="$(getent passwd "$APP_USER" | cut -d: -f6)"
@@ -102,14 +114,18 @@ echo "[7/7] Запускаем проверки через opencode..."
 PROMPT="$(cat "$APP_DIR/scripts/opencode_prompt.txt")"
 cd "$APP_DIR"
 OPENCODE_RAN=0
-for MODEL in "$OPENCODE_MODEL" "$OPENCODE_FALLBACK"; do
-    if sudo -u "$APP_USER" env HOME="$USER_HOME" PATH="$HOME/.local/bin:/usr/local/bin:$PATH" \
+ATTEMPT=0
+for MODEL in $OPENCODE_MODELS; do
+    ATTEMPT=$((ATTEMPT + 1))
+    if [[ "$ATTEMPT" -gt "$OPENCODE_MAX_ATTEMPTS" ]]; then break; fi
+    if timeout "$OPENCODE_TIMEOUT" sudo -u "$APP_USER" env HOME="$USER_HOME" \
+        PATH="$USER_HOME/.local/bin:/usr/local/bin:$PATH" \
         opencode run --auto --model "$MODEL" "$PROMPT" > "$LOG_DIR/opencode_install.log" 2>&1; then
         echo "  opencode отработал на модели $MODEL"
         OPENCODE_RAN=1
         break
     else
-        echo "  модель $MODEL не ответила, пробуем запасную (лог: $LOG_DIR/opencode_install.log)"
+        echo "  модель $MODEL не ответила за ${OPENCODE_TIMEOUT}с, пробуем запасную (лог: $LOG_DIR/opencode_install.log)"
     fi
 done
 if [[ "$OPENCODE_RAN" -eq 0 ]]; then

@@ -75,8 +75,9 @@ def register_form(request: Request, db: Session = Depends(get_db)):
 @app.post("/register")
 def register(request: Request, full_name: str = Form(...), email: str = Form(...),
              password: str = Form(...), role: str = Form("visitor"), db: Session = Depends(get_db)):
-    if role not in ("visitor", "organizer"):
-        raise HTTPException(400, "Недопустимая роль")
+    # Роль организатора выдаётся только при развёртывании (seed/demo), а не через публичную форму.
+    if role != "visitor":
+        raise HTTPException(403, "Самостоятельная регистрация доступна только посетителям")
     if len(password) < 6:
         flash(request, "Пароль должен быть не короче 6 символов", "error")
         return RedirectResponse("/register", status_code=303)
@@ -175,13 +176,16 @@ def organizer_page(request: Request, db: Session = Depends(get_db)):
         opt_placed=len(opt.placements), opt_idle=_idle_score(inp, opt),
         base_violations=hard_violations(inp, base), opt_violations=hard_violations(inp, opt),
         opt_preview={eid: (db.get(Venue, p.venue_id).name, p.start.strftime("%d.%m %H:%M")) for eid, p in opt.placements.items()},
+        unplaced=[{"id": e.id, "title": e.title, "reasons": e.unplaced_reason or "нет свободного временного интервала с учётом всех ограничений"}
+                  for e in db.query(Event).filter(Event.status == "unplaced").all()],
         preview_available=True,
     ))
 
 # ---------- API для организатора ----------
 @app.post("/api/demo/load")
-def api_load_demo(request: Request, conflict_mode: bool = False, user: User = Depends(require_organizer), db: Session = Depends(get_db)):
-    result = load_demo_data(db, conflict_mode=conflict_mode)
+def api_load_demo(request: Request, conflict_mode: bool = False, reset: bool = False,
+                  user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    result = load_demo_data(db, conflict_mode=conflict_mode, reset=reset)
     return {"ok": True, **result}
 
 @app.post("/api/venues")
@@ -285,14 +289,23 @@ def api_create_event(title: str = Form(...), description: str = Form(""), genre:
                      needs_light: bool = Form(False), needs_projector: bool = Form(False),
                      resource_ids: list[int] = Form([]),
                      user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    if not title.strip():
+        raise HTTPException(400, "Название не может быть пустым")
     if duration_minutes < 15 or duration_minutes > 600:
         raise HTTPException(400, "Длительность должна быть от 15 до 600 минут")
-    ev = Event(title=title, description=description, genre=genre, speaker=speaker,
+    if required_capacity < 0:
+        raise HTTPException(400, "Требуемое число мест не может быть отрицательным")
+    if not 0 <= sound_check_minutes <= 120:
+        raise HTTPException(400, "Саундчек должен быть от 0 до 120 минут")
+    for rid in set(resource_ids):
+        if not db.get(Resource, rid):
+            raise HTTPException(400, f"Ресурс #{rid} не найден")
+    ev = Event(title=title.strip(), description=description, genre=genre, speaker=speaker,
                duration_minutes=duration_minutes, required_capacity=required_capacity, status="draft")
     db.add(ev); db.flush()
     db.add(TechRider(event_id=ev.id, sound_check_minutes=sound_check_minutes, needs_sound=needs_sound,
                      needs_light=needs_light, needs_projector=needs_projector))
-    for rid in resource_ids:
+    for rid in set(resource_ids):
         db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=1))
     db.commit()
     return {"ok": True, "id": ev.id}
@@ -357,6 +370,7 @@ def api_edit_event(event_id: int,
             if reg.status == "active":
                 reg.status = "cancelled"
         ev.status = new_status
+        ev.unplaced_reason = "Снято с расписания организатором" if new_status == "unplaced" else ""
         db.commit()
         return {"ok": True, "status": ev.status}
     target_venue = ev.venue_id
@@ -388,6 +402,7 @@ def api_edit_event(event_id: int,
     ev.start_time = start
     ev.end_time = event_end(ev)
     ev.status = "scheduled"
+    ev.unplaced_reason = ""
     db.commit()
     return {"ok": True, "status": ev.status}
 
@@ -435,6 +450,7 @@ def api_manual_place(event_id: int, venue_id: int = Form(...), start_time: str =
     ev.start_time = start
     ev.end_time = event_end(ev)
     ev.status = "scheduled"
+    ev.unplaced_reason = ""
     db.commit()
     return {"ok": True}
 
@@ -460,9 +476,15 @@ def api_set_status(event_id: int, status: str = Form(...),
     ev = db.get(Event, event_id)
     if not ev:
         raise HTTPException(404)
-    if status == "scheduled" and (not ev.venue_id or not ev.start_time):
-        raise HTTPException(409, "Для статуса «запланировано» укажите площадку и время")
-    if status == "cancelled":
+    if status == "scheduled":
+        if not ev.venue_id or not ev.start_time:
+            raise HTTPException(409, "Для статуса «запланировано» укажите площадку и время")
+        conflicts = check_placement(db, ev, ev.venue_id, ev.start_time)
+        if conflicts:
+            raise HTTPException(409, {"conflicts": [c.message for c in conflicts]})
+        ev.end_time = event_end(ev)
+        ev.unplaced_reason = ""
+    if status in ("cancelled", "draft", "unplaced"):
         # Вместе с выступлением снимаем регистрации; сцена и оборудование освобождаются автоматически
         for reg in ev.registrations:
             if reg.status == "active":
@@ -471,6 +493,7 @@ def api_set_status(event_id: int, status: str = Form(...),
         ev.start_time = None
         ev.end_time = None
     ev.status = status
+    ev.unplaced_reason = "Снято с расписания организатором" if status == "unplaced" else ""
     db.commit()
     return {"ok": True, "status": status}
 
@@ -494,7 +517,11 @@ def api_generate_schedule(mode: str = Form("optimized"),
 @app.post("/api/conflicts/scan")
 def api_scan_conflicts(user: User = Depends(require_organizer), db: Session = Depends(get_db)):
     return {"ok": True, "conflicts": find_conflicts_for_schedule(db),
-            "unplaced": [{"id": e.id, "title": e.title} for e in db.query(Event).filter(Event.status == "unplaced").all()]}
+            "unplaced": [{"id": e.id, "title": e.title,
+                          "reasons": [e.unplaced_reason or (
+                              "черновик: ещё не размещено в расписании" if e.status == "draft"
+                              else "нет свободного временного интервала с учётом всех ограничений")]}
+                         for e in db.query(Event).filter(Event.status.in_(["unplaced", "draft"])).all()]}
 
 # ---------- API для посетителя ----------
 @app.post("/api/events/{event_id}/register")

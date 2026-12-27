@@ -38,6 +38,8 @@ def main():
         # 1. Registration, login, roles
         r = client.post("/register", data={"full_name":"Тест Посетитель","email":"new@fest.local","password":"pass12345","role":"visitor"}, follow_redirects=False)  # noqa: E501
         check("Регистрация нового посетителя", "303 /login", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+        r = client.post("/register", data={"full_name":"Самозванец","email":"fake-org@fest.local","password":"pass12345","role":"organizer"}, follow_redirects=False)
+        check("Запрет самостоятельной регистрации организатором", "403", str(r.status_code), r.status_code == 403)
         r = client.post("/login", data={"email":"new@fest.local","password":"pass12345"}, follow_redirects=False)
         check("Вход посетителя", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
         r = client.get("/organizer", follow_redirects=False)
@@ -142,23 +144,36 @@ def main():
         check("Отказ при отсутствии свободных мест", "409 Нет свободных мест", f"{r.status_code} {r.json().get('detail')}",
               r.status_code == 409 and r.json().get("detail") == "Нет свободных мест")
 
-        # conflict dataset (impossible full placement)
+        # conflict dataset (impossible full placement) — переключаем из интерфейса организатора
         client.post("/logout")
         client.post("/login", data={"email":"organizer@fest.local","password":"org12345"}, follow_redirects=False)
-        db = SessionLocal()
-        clear_db(db, clear_users=False)
-        load_demo_data(db, conflict_mode=True)
-        db.close()
+        r = client.post("/api/demo/load?conflict_mode=true&reset=true")
+        check("Переключение на конфликтный набор через API", "200 loaded, 43 события",
+              f"{r.status_code} {r.json().get('status')}, {r.json().get('events')}",
+              r.status_code == 200 and r.json().get("events") == 43)
         r = client.post("/api/schedule/generate", data={"mode":"optimized"})
         d = r.json()
         check("Конфликтный набор: неразмещённые и причины",
               "complete=false, unplaced>0, reasons не пустые, violations=0",
               f"placed={d['placed']}/{d['total']}, complete={d['complete']}, unplaced={len(d['unplaced'])}, violations={sum(d['violations'].values())}, first_reason={d['unplaced'][0]['reasons'] if d['unplaced'] else None}",
               (not d["complete"]) and len(d["unplaced"]) > 0 and all(u["reasons"] for u in d["unplaced"]) and sum(d["violations"].values()) == 0)
+        r = client.get("/schedule")
+        check("Причины неразмещённых на странице расписания", "200, Причина: есть",
+              f"{r.status_code}, reason={'Причина:' in r.text}", r.status_code == 200 and "Причина:" in r.text)
+        r = client.get("/organizer")
+        check("Причины неразмещённых в панели организатора", "200, список есть",
+              f"{r.status_code}, block={'Не разместились:' in r.text}", r.status_code == 200 and "Не разместились:" in r.text)
         r = client.post("/api/conflicts/scan")
-        check("Сканирование конфликтов", "200 ok", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
+        scan = r.json()
+        check("Сканирование конфликтов", "200 ok, причины есть",
+              f"{r.status_code} {scan.get('ok')}, unplaced={len(scan.get('unplaced', []))}",
+              r.status_code == 200 and scan.get("ok") and all(u["reasons"] for u in scan.get("unplaced", [])))
 
-        # restore clean demo data (also remove temporary fill* users created above)
+        r = client.post("/api/demo/load?reset=true")
+        check("Возврат к обычному набору через API", "200 loaded, 8 событий",
+              f"{r.status_code} {r.json().get('status')}, {r.json().get('events')}",
+              r.status_code == 200 and r.json().get("events") == 8)
+        # финальная очистка: убираем временных пользователей и оставляем чистый демо-набор
         db = SessionLocal()
         clear_db(db)
         load_demo_data(db)

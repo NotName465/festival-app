@@ -186,5 +186,8 @@ def collect_unplaced(db: Session) -> list[dict]:
     rows = db.query(Event).filter(Event.status.in_(["draft", "unplaced"])).all()
     result = []
     for ev in rows:
-        result.append({"event_id": ev.id, "title": ev.title, "reasons": ["Мероприятие не размещено в расписании"]})
+        result.append({"event_id": ev.id, "title": ev.title,
+                       "reasons": [ev.unplaced_reason or (
+                           "черновик: ещё не размещено в расписании" if ev.status == "draft"
+                           else "нет свободного временного интервала с учётом всех ограничений")]})
     return result
