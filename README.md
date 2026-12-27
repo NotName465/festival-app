@@ -64,10 +64,16 @@ cd "D:\04_Documents\Школа_и_ЕГЭ\Предпроф\festival-app"
 
 Для жюри в корне лежит `install.sh`: ставит пакеты, клонирует репозиторий, делает venv, поднимает systemd-сервис `festival-app` на порту 8000, заливает демо-данные и запускает `opencode run` с промптом из `scripts/opencode_prompt.txt` (загрузка демо, проверка конфликтов и страницы расписания с фильтрами). Промпт и три навыка из `.opencode/skills/` лежат рядом с кодом. Если free-модель не ответила, установщик пробует запасную и пишет лог в `/var/log/festival-app/opencode_install.log`, само приложение при этом работает.
 
+На чистой Debian 13.7 достаточно одной команды (кроме ввода пароля sudo):
+
+```bash
+REPO_URL=https://github.com/NotName465/festival-app sudo bash install.sh
+```
+
 ## Документация и видео
 
 - Основная документация: `docs/Документация.md` (+ `docs/bpmn_process.bpmn`)
 - Заметки команды: `docs/Заметки_команды.md`
 - Результаты проверки: `docs/scenarios_results.md`
-- Репозиторий: _______________________
+- Репозиторий: https://github.com/NotName465/festival-app
 - Видео (ВК / Rutube): _______________________
