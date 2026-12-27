@@ -45,6 +45,23 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if user and user.role == 'organizer' %}
+  <h2 style="margin-top:14px">Изменить площадку</h2>
+  {% for v in venues %}
+  <details style="margin-bottom:8px">
+    <summary>{{ v.name }} ({{ v.capacity }} мест)</summary>
+    <form method="post" action="/api/venues/{{ v.id }}/edit" class="form three js-ajax" data-reload="true" style="margin-top:8px">
+      <label>Название <input name="name" value="{{ v.name }}" required></label>
+      <label>Вместимость <input type="number" name="capacity" value="{{ v.capacity }}" min="1" required></label>
+      <label>Где находится <input name="location" value="{{ v.location }}"></label>
+      <label>Описание <input name="description" value="{{ v.description }}"></label>
+      <input type="hidden" name="is_active" value="false">
+      <label class="check"><input type="checkbox" name="is_active" value="true" {% if v.is_active %}checked{% endif %}> открыта</label>
+      <div><button class="btn" type="submit">Сохранить</button></div>
+    </form>
+  </details>
+  {% endfor %}
+  {% endif %}
 </section>
 
 <section class="box">
@@ -55,5 +72,19 @@
     {% for r in resources %}<tr><td>{{ r.name }}</td><td>{{ r.kind }}</td><td>{{ r.total_quantity }}</td></tr>{% endfor %}
     </tbody>
   </table>
+  {% if user and user.role == 'organizer' %}
+  <h2 style="margin-top:14px">Изменить оборудование</h2>
+  {% for r in resources %}
+  <details style="margin-bottom:8px">
+    <summary>{{ r.name }} ({{ r.total_quantity }} шт.)</summary>
+    <form method="post" action="/api/resources/{{ r.id }}/edit" class="form three js-ajax" data-reload="true" style="margin-top:8px">
+      <label>Название <input name="name" value="{{ r.name }}" required></label>
+      <label>Сколько штук <input type="number" name="total_quantity" value="{{ r.total_quantity }}" min="1" required></label>
+      <label>Вид <input name="kind" value="{{ r.kind }}"></label>
+      <div><button class="btn" type="submit">Сохранить</button></div>
+    </form>
+  </details>
+  {% endfor %}
+  {% endif %}
 </section>
 {% endblock %}

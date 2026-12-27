@@ -16,7 +16,7 @@ from .models import User, Event, Venue, Resource, EventResource, Registration, T
 from .seed import init_db
 from .services.scheduling import (
     check_placement, find_conflicts_for_schedule, active_registrations_count,
-    event_end, event_block_start,
+    event_end, event_block_start, get_resource_usage, Conflict,
 )
 from .services.bridge import to_input, apply_schedule, FESTIVAL_START, FESTIVAL_END
 from .services.algorithm import build_baseline, build_optimized, hard_violations, _idle_score
@@ -141,7 +141,8 @@ def schedule_page(request: Request, venue_id: int | None = None, date: str | Non
 def program_page(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse("program.html", base_ctx(
         request, db, current_user(request, db),
-        events=db.query(Event).all(), resources=db.query(Resource).all()))
+        events=db.query(Event).all(), venues=db.query(Venue).all(),
+        resources=db.query(Resource).all()))
 
 @app.get("/venues", response_class=HTMLResponse)
 def venues_page(request: Request, db: Session = Depends(get_db)):
@@ -195,6 +196,43 @@ def api_create_venue(name: str = Form(...), capacity: int = Form(...), location:
     db.add(v); db.commit()
     return {"ok": True, "id": v.id}
 
+@app.post("/api/venues/{venue_id}/edit")
+def api_edit_venue(venue_id: int, name: str = Form(...), capacity: int = Form(...),
+                   location: str = Form(""), description: str = Form(""),
+                   is_active: list[str] = Form([]),
+                   user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    v = db.get(Venue, venue_id)
+    if not v:
+        raise HTTPException(404, "Площадка не найдена")
+    name = name.strip()
+    if not name:
+        raise HTTPException(400, "Название не может быть пустым")
+    if capacity <= 0:
+        raise HTTPException(400, "Вместимость должна быть положительной")
+    if name != v.name and db.query(Venue).filter(Venue.name == name).first():
+        raise HTTPException(400, "Площадка с таким названием уже существует")
+    new_active = "true" in is_active
+    scheduled = db.query(Event).filter(Event.venue_id == v.id, Event.status == "scheduled").all()
+    if v.is_active and not new_active and scheduled:
+        raise HTTPException(409, "На площадке есть запланированные выступления — сначала перенесите их")
+    if capacity < v.capacity:
+        problems = []
+        for ev in scheduled:
+            if ev.required_capacity > capacity:
+                problems.append(f"'{ev.title}' требует {ev.required_capacity} мест")
+            reg_count = active_registrations_count(db, ev.id)
+            if reg_count > capacity:
+                problems.append(f"на '{ev.title}' уже записано {reg_count} зрителей")
+        if problems:
+            raise HTTPException(409, "Уменьшение вместимости ломает расписание: " + "; ".join(problems))
+    v.name = name
+    v.capacity = capacity
+    v.location = location.strip()
+    v.description = description.strip()
+    v.is_active = new_active
+    db.commit()
+    return {"ok": True, "capacity": v.capacity, "is_active": v.is_active}
+
 @app.post("/api/venues/{venue_id}/toggle")
 def api_toggle_venue(venue_id: int, user: User = Depends(require_organizer), db: Session = Depends(get_db)):
     v = db.get(Venue, venue_id)
@@ -216,6 +254,30 @@ def api_create_resource(name: str = Form(...), total_quantity: int = Form(1), ki
     db.add(r); db.commit()
     return {"ok": True, "id": r.id}
 
+@app.post("/api/resources/{resource_id}/edit")
+def api_edit_resource(resource_id: int, name: str = Form(...), total_quantity: int = Form(...),
+                      kind: str = Form("equipment"), description: str = Form(""),
+                      user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    r = db.get(Resource, resource_id)
+    if not r:
+        raise HTTPException(404, "Ресурс не найден")
+    name = name.strip()
+    if not name:
+        raise HTTPException(400, "Название не может быть пустым")
+    if total_quantity < 1:
+        raise HTTPException(400, "Количество должно быть ≥ 1")
+    if name != r.name and db.query(Resource).filter(Resource.name == name).first():
+        raise HTTPException(400, "Ресурс с таким названием уже существует")
+    peak = get_resource_usage(db, r.id, FESTIVAL_START, FESTIVAL_END)
+    if total_quantity < peak:
+        raise HTTPException(409, f"В расписании одновременно нужно до {peak} шт. — столько и оставьте")
+    r.name = name
+    r.kind = kind.strip() or "equipment"
+    r.total_quantity = total_quantity
+    r.description = description.strip()
+    db.commit()
+    return {"ok": True, "total_quantity": r.total_quantity}
+
 @app.post("/api/events")
 def api_create_event(title: str = Form(...), description: str = Form(""), genre: str = Form(""),
                      speaker: str = Form(""), duration_minutes: int = Form(60), required_capacity: int = Form(0),
@@ -234,6 +296,100 @@ def api_create_event(title: str = Form(...), description: str = Form(""), genre:
         db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=1))
     db.commit()
     return {"ok": True, "id": ev.id}
+
+@app.post("/api/events/{event_id}/edit")
+def api_edit_event(event_id: int,
+                   title: str | None = Form(None), description: str | None = Form(None),
+                   genre: str | None = Form(None), speaker: str | None = Form(None),
+                   duration_minutes: int | None = Form(None), required_capacity: int | None = Form(None),
+                   status: str | None = Form(None),
+                   edit_rider: str | None = Form(None), sound_check_minutes: int | None = Form(None),
+                   needs_sound: bool = Form(False), needs_light: bool = Form(False),
+                   needs_projector: bool = Form(False),
+                   edit_resources: str | None = Form(None), resource_ids: list[int] = Form([]),
+                   venue_id: str | None = Form(None), start_time: str | None = Form(None),
+                   user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    ev = db.get(Event, event_id)
+    if not ev:
+        raise HTTPException(404, "Мероприятие не найдено")
+    if title is not None:
+        if not title.strip():
+            raise HTTPException(400, "Название не может быть пустым")
+        ev.title = title.strip()
+    for attr, val in (("description", description), ("genre", genre), ("speaker", speaker)):
+        if val is not None:
+            setattr(ev, attr, val.strip())
+    if duration_minutes is not None:
+        if not 15 <= duration_minutes <= 600:
+            raise HTTPException(400, "Длительность должна быть от 15 до 600 минут")
+        ev.duration_minutes = duration_minutes
+    if required_capacity is not None:
+        if required_capacity < 0:
+            raise HTTPException(400, "Требуемое число мест не может быть отрицательным")
+        ev.required_capacity = required_capacity
+    if status is not None and status not in ("draft", "scheduled", "cancelled", "completed", "unplaced"):
+        raise HTTPException(400, "Неизвестный статус")
+    if edit_rider:
+        sc = sound_check_minutes if sound_check_minutes is not None else 0
+        if not 0 <= sc <= 120:
+            raise HTTPException(400, "Саундчек должен быть от 0 до 120 минут")
+        rider = ev.tech_rider or TechRider()
+        ev.tech_rider = rider
+        rider.sound_check_minutes = sc
+        rider.needs_sound = needs_sound
+        rider.needs_light = needs_light
+        rider.needs_projector = needs_projector
+    if edit_resources:
+        for rid in set(resource_ids):
+            if not db.get(Resource, rid):
+                raise HTTPException(400, f"Ресурс #{rid} не найден")
+        db.query(EventResource).filter(EventResource.event_id == ev.id).delete()
+        db.flush()
+        for rid in set(resource_ids):
+            db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=1))
+    new_status = status or ev.status
+    # Всё, что не «запланировано», не держит сцену и не держит записи зрителей.
+    if new_status != "scheduled":
+        ev.venue_id = None
+        ev.start_time = None
+        ev.end_time = None
+        for reg in ev.registrations:
+            if reg.status == "active":
+                reg.status = "cancelled"
+        ev.status = new_status
+        db.commit()
+        return {"ok": True, "status": ev.status}
+    target_venue = ev.venue_id
+    if venue_id:
+        try:
+            target_venue = int(venue_id)
+        except ValueError:
+            raise HTTPException(400, "Площадка выбрана некорректно")
+    if start_time:
+        try:
+            start = datetime.fromisoformat(start_time)
+        except ValueError:
+            raise HTTPException(400, "Некорректное время (формат YYYY-MM-DDTHH:MM)")
+    else:
+        start = ev.start_time
+    if not target_venue or not start:
+        raise HTTPException(409, "Для статуса «запланировано» укажите площадку и время")
+    # Сначала проверяем обновлённые параметры, и только при чистой проверке сохраняем.
+    db.flush()
+    conflicts = check_placement(db, ev, target_venue, start)
+    cap = db.get(Venue, target_venue).capacity
+    reg_count = active_registrations_count(db, ev.id)
+    if reg_count > cap:
+        conflicts.append(Conflict("registrations_over_capacity", f"Активных записей ({reg_count}) больше вместимости площадки ({cap})", ev.id))
+    if conflicts:
+        db.rollback()
+        raise HTTPException(409, {"conflicts": [c.message for c in conflicts]})
+    ev.venue_id = target_venue
+    ev.start_time = start
+    ev.end_time = event_end(ev)
+    ev.status = "scheduled"
+    db.commit()
+    return {"ok": True, "status": ev.status}
 
 @app.post("/api/events/{event_id}/resources")
 def api_set_event_resources(event_id: int, resource_ids: list[int] = Form([]),

@@ -48,19 +48,21 @@ if [[ -f "$HOME/.local/bin/opencode" ]] && ! command -v opencode >/dev/null 2>&1
     ln -sf "$HOME/.local/bin/opencode" /usr/local/bin/opencode
 fi
 command -v opencode || { echo "ОШИБКА: opencode не установился" >&2; exit 1; }
-# Конфиг, чтобы opencode run работал без диалога
-mkdir -p "$HOME/.config/opencode"
-cat > "$HOME/.config/opencode/opencode.json" <<'JSON'
+# Конфиг кладём в домашнюю папку того пользователя, от которого пойдёт opencode run
+USER_HOME="$(getent passwd "$APP_USER" | cut -d: -f6)"
+mkdir -p "$USER_HOME/.config/opencode"
+cat > "$USER_HOME/.config/opencode/opencode.json" <<JSON
 {
-  "$schema": "https://opencode.ai/config.json",
-  "model": "opencode/beam-free",
+  "\$schema": "https://opencode.ai/config.json",
+  "model": "$OPENCODE_MODEL",
   "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
     { "action": "skill", "resource": "*", "effect": "allow" },
-    { "action": "bash", "resource": "*", "effect": "allow" }
+    { "action": "shell", "resource": "*", "effect": "allow" }
   ]
 }
 JSON
-chown -R "$APP_USER:$APP_USER" "$HOME/.config/opencode"
+chown -R "$APP_USER:$APP_USER" "$USER_HOME/.config/opencode"
 
 echo "[5/7] Регистрируем systemd-сервис..."
 SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
@@ -101,8 +103,8 @@ PROMPT="$(cat "$APP_DIR/scripts/opencode_prompt.txt")"
 cd "$APP_DIR"
 OPENCODE_RAN=0
 for MODEL in "$OPENCODE_MODEL" "$OPENCODE_FALLBACK"; do
-    if sudo -u "$APP_USER" env PATH="$HOME/.local/bin:/usr/local/bin:$PATH" \
-        opencode run --model "$MODEL" "$PROMPT" > "$LOG_DIR/opencode_install.log" 2>&1; then
+    if sudo -u "$APP_USER" env HOME="$USER_HOME" PATH="$HOME/.local/bin:/usr/local/bin:$PATH" \
+        opencode run --auto --model "$MODEL" "$PROMPT" > "$LOG_DIR/opencode_install.log" 2>&1; then
         echo "  opencode отработал на модели $MODEL"
         OPENCODE_RAN=1
         break
