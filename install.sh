@@ -48,15 +48,25 @@ mkdir -p "$APP_DIR/data" "$LOG_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR" "$LOG_DIR"
 
 echo "[4/7] Ставим opencode..."
-if ! command -v opencode >/dev/null 2>&1; then
+# opencode 2.x кладёт бинарник в ~/.opencode/bin, старые версии — в ~/.local/bin.
+find_opencode() {
+    local cand
+    for cand in "$(command -v opencode 2>/dev/null || true)" \
+                "$HOME/.opencode/bin/opencode" "/root/.opencode/bin/opencode" \
+                "$HOME/.local/bin/opencode" "/root/.local/bin/opencode"; do
+        if [[ -n "$cand" && -x "$cand" ]]; then echo "$cand"; return 0; fi
+    done
+    return 1
+}
+OPENC_BIN="$(find_opencode || true)"
+if [[ -z "$OPENC_BIN" ]]; then
     curl -fsSL https://opencode.ai/install | bash
+    OPENC_BIN="$(find_opencode || true)"
 fi
-# Ставим бинарник в /usr/local/bin, чтобы он был доступен APP_USER
-# (симлинк на ~/.local/bin из-под root не сработает при правах /root 700).
-if [[ ! -x /usr/local/bin/opencode ]]; then
-    OPENC_BIN="$(command -v opencode || true)"
-    if [[ -z "$OPENC_BIN" && -f "$HOME/.local/bin/opencode" ]]; then OPENC_BIN="$HOME/.local/bin/opencode"; fi
-    if [[ -n "$OPENC_BIN" ]]; then install -m 755 "$OPENC_BIN" /usr/local/bin/opencode; fi
+# Копируем бинарник в /usr/local/bin, чтобы он был доступен APP_USER
+# (симлинк в /root из-за прав 700 не сработает).
+if [[ -n "$OPENC_BIN" && ! -x /usr/local/bin/opencode ]]; then
+    install -m 755 "$OPENC_BIN" /usr/local/bin/opencode
 fi
 export PATH="/usr/local/bin:$PATH"
 command -v opencode || { echo "ОШИБКА: opencode не установился" >&2; exit 1; }
