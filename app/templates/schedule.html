@@ -62,7 +62,7 @@
   <p class="note">Эти выступления не вошли в расписание — расписание получилось неполным.</p>
   <ul>
     {% for e in unplaced %}<li><strong>{{ e.title }}</strong> — нужно {{ e.required_capacity }} мест, {{ e.duration_minutes }} мин{% if e.tech_rider %}, саундчек {{ e.tech_rider.sound_check_minutes }} мин{% endif %}
-      <br><span class="note">Причина: {{ e.unplaced_reason or 'нет свободного временного интервала с учётом всех ограничений' }}</span></li>{% endfor %}
+      <br><span class="note">Причина: {{ e.unplaced_reason or ('черновик: ещё не размещено в расписании' if e.status == 'draft' else 'нет свободного временного интервала с учётом всех ограничений') }}</span></li>{% endfor %}
   </ul>
 </section>
 {% endif %}

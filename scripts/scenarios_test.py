@@ -158,8 +158,9 @@ def main():
               f"placed={d['placed']}/{d['total']}, complete={d['complete']}, unplaced={len(d['unplaced'])}, violations={sum(d['violations'].values())}, first_reason={d['unplaced'][0]['reasons'] if d['unplaced'] else None}",
               (not d["complete"]) and len(d["unplaced"]) > 0 and all(u["reasons"] for u in d["unplaced"]) and sum(d["violations"].values()) == 0)
         r = client.get("/schedule")
-        check("Причины неразмещённых на странице расписания", "200, Причина: есть",
-              f"{r.status_code}, reason={'Причина:' in r.text}", r.status_code == 200 and "Причина:" in r.text)
+        check("Причины неразмещённых на странице расписания", "200, причина черновика совпадает с API",
+              f"{r.status_code}, reason={'Причина:' in r.text}, draft_reason={'черновик: ещё не размещено в расписании' in r.text}",
+              r.status_code == 200 and "Причина:" in r.text and "черновик: ещё не размещено в расписании" in r.text)
         r = client.get("/organizer")
         check("Причины неразмещённых в панели организатора", "200, список есть",
               f"{r.status_code}, block={'Не разместились:' in r.text}", r.status_code == 200 and "Не разместились:" in r.text)
