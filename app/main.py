@@ -112,6 +112,10 @@ def logout():
     return resp
 
 # ---------- Страницы ----------
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return RedirectResponse("/static/favicon.svg", status_code=302)
+
 @app.get("/schedule", response_class=HTMLResponse)
 def schedule_page(request: Request, venue_id: str = "", date: str = "",
                   db: Session = Depends(get_db)):
