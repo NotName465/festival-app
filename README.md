@@ -56,7 +56,7 @@ cd "D:\04_Documents\Школа_и_ЕГЭ\Предпроф\festival-app"
 .\.venv\Scripts\python.exe scripts\scenarios_test.py
 ```
 
-`experiment.py` считает три размера задачи (12, 24, 40 выступлений) и один конфликтный случай, кладёт исходные числа в `docs/metrics_results.csv` и `docs/metrics_raw.json`, а графики — в `docs/fig_runtime.png`, `docs/fig_quality.png` и `docs/fig_idle.png`. В `docs/metrics_report.md` есть таблица времени, полноты, значения `Q` для обоих способов, нарушения по видам и выводы.
+`experiment.py` считает три размера задачи (12, 24, 40 выступлений) и один конфликтный случай, кладёт исходные числа в `docs/metrics_results.csv` и `docs/metrics_raw.json`, а графики — в `docs/fig_metrics_summary.png` (сводный лист всех четырёх метрик), `docs/fig_runtime.png`, `docs/fig_completeness.png`, `docs/fig_violations.png`, `docs/fig_quality.png` и `docs/fig_idle.png`. В `docs/metrics_report.md` есть таблица времени, полноты, значения `Q` для обоих способов, нарушения по видам и выводы.
 
 База для сравнения у нас намеренно простая: расстановка «по порядку программы, шаг 1 час, первая подходящая площадка». Наш алгоритм использует шаг 15 минут, несколько порядков обхода и локальный перенос пораньше. Критерий один: `Q = 100000 × размещено − простой площадок`, то есть сначала полнота, а потом уже плотность расписания. На конфликтном наборе часть выступлений честно остаётся в `unplaced` с причинами — за полное решение это не выдаём.
 
@@ -73,6 +73,7 @@ REPO_URL=https://github.com/NotName465/festival-app sudo bash install.sh
 ## Документация и видео
 
 - Основная документация: `docs/Документация.md` (+ `docs/bpmn_process.bpmn`)
+- Метрики и графики: `docs/metrics_report.md`, `docs/fig_metrics_summary.png`
 - Заметки команды: `docs/Заметки_команды.md`
 - Результаты проверки: `docs/scenarios_results.md`
 - Репозиторий: https://github.com/NotName465/festival-app

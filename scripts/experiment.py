@@ -7,6 +7,10 @@ from datetime import datetime, timedelta
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+# Явно задаём шрифт с кириллицей, чтобы подписи не превращались в квадраты
+# и на Windows, и на чистом Debian.
+plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
 
 from app.services.algorithm import (
     SchedulerInput, VenueData, ResourceData, EventData,
@@ -158,6 +162,88 @@ def main():
     ax.grid(axis="y", alpha=0.3); ax.legend()
     fig.tight_layout(); fig.savefig(os.path.join(DOCS, "fig_idle.png"), dpi=140); plt.close(fig)
 
+    # Метрика 2: полнота расписания на обычных и конфликтном наборах.
+    all_rows = rows + [{"dataset": "Конфликтный", "baseline": conflict["baseline"],
+                        "optimized": conflict["optimized"]}]
+    labels4 = [r["dataset"] for r in all_rows]
+    x4 = list(range(len(labels4)))
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    b_pct = [r["baseline"]["completeness_pct"] for r in all_rows]
+    o_pct = [r["optimized"]["completeness_pct"] for r in all_rows]
+    ax.bar([i - width/2 for i in x4], b_pct, width, label="Простой способ")
+    ax.bar([i + width/2 for i in x4], o_pct, width, label="Наш алгоритм")
+    for i, r in enumerate(all_rows):
+        ax.annotate(f"{b_pct[i]:.0f}%", (i - width/2, b_pct[i]),
+                    textcoords="offset points", xytext=(0, 4), ha="center", fontsize=8)
+        ax.annotate(f"{o_pct[i]:.0f}%", (i + width/2, o_pct[i]),
+                    textcoords="offset points", xytext=(0, 4), ha="center", fontsize=8)
+    ax.set_ylim(0, 112)
+    ax.set_xticks(x4); ax.set_xticklabels(labels4)
+    ax.set_xlabel("Набор данных"); ax.set_ylabel("Размещено выступлений, % (больше — лучше)")
+    ax.set_title("Метрика 2: полнота расписания")
+    ax.grid(axis="y", alpha=0.3); ax.legend()
+    fig.tight_layout(); fig.savefig(os.path.join(DOCS, "fig_completeness.png"), dpi=140); plt.close(fig)
+
+    #Сводный лист: четыре обязательные метрики на одном изображении (для п. 6 регламента).
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+    fig.suptitle("Четыре обязательные метрики алгоритма расписания", fontsize=14, fontweight="bold")
+
+    a = axes[0, 0]
+    a.plot(x, [r["baseline"]["time_ms"] for r in rows], marker="o", label="Простой способ")
+    a.plot(x, [r["optimized"]["time_ms"] for r in rows], marker="s", label="Наш алгоритм")
+    a.set_yscale("log"); a.set_xticks(x); a.set_xticklabels([r["events"] for r in rows])
+    a.set_xlabel("Число выступлений"); a.set_ylabel("мс (лог. шкала)")
+    a.set_title("1. Время работы"); a.grid(alpha=0.3, which="both"); a.legend(fontsize=8)
+
+    a = axes[0, 1]
+    a.bar([i - width/2 for i in x4], b_pct, width, label="Простой способ")
+    a.bar([i + width/2 for i in x4], o_pct, width, label="Наш алгоритм")
+    a.set_ylim(0, 115); a.set_xticks(x4)
+    a.set_xticklabels(["12", "24", "40", "конфликт"])
+    a.set_xlabel("Набор данных"); a.set_ylabel("% размещено")
+    a.set_title("2. Полнота расписания"); a.grid(axis="y", alpha=0.3); a.legend(fontsize=8)
+
+    a = axes[1, 0]
+    viol_labels = ["нет\nплощадки", "закрытая\nплощадка", "вместимость", "окно", "наложение\nна сцене", "ресурсы", "исполнитель"]
+    viol_keys = ["venue_missing", "venue_inactive", "capacity", "window", "venue_overlap", "resource", "speaker_overlap"]
+    tot_viol = [sum(r["optimized"]["violations"].get(k, 0) for r in all_rows) for k in viol_keys]
+    a.bar(range(len(viol_keys)), tot_viol, color="#2e8b57")
+    a.set_ylim(0, 1)
+    a.set_yticks([0]); a.set_ylabel("Нарушений (сумма по 4 наборам)")
+    a.set_xticks(range(len(viol_keys))); a.set_xticklabels(viol_labels, fontsize=7)
+    a.set_title("3. Нарушения ограничений по видам: везде 0")
+    for i, v in enumerate(tot_viol):
+        a.annotate(str(v), (i, v), textcoords="offset points", xytext=(0, 3), ha="center", fontsize=9)
+    a.grid(axis="y", alpha=0.3)
+
+    a = axes[1, 1]
+    a.bar([i - width/2 for i in x], base_q, width, label="Простой способ")
+    a.bar([i + width/2 for i in x], opt_q, width, label="Наш алгоритм")
+    for i, r in enumerate(rows):
+        a.annotate(f"ΔQ={r['quality_delta']:+.0f}", (i, opt_q[i]),
+                   textcoords="offset points", xytext=(0, 4), ha="center", fontsize=7)
+    lo, hi = min(base_q + opt_q), max(base_q + opt_q)
+    a.set_ylim(lo - (hi - lo) * 0.25, hi + (hi - lo) * 0.45)
+    a.set_xticks(x); a.set_xticklabels([r["events"] for r in rows])
+    a.set_xlabel("Число выступлений"); a.set_ylabel("Q (шкала обрезана)")
+    a.set_title("4. Качество Q (больше — лучше)"); a.grid(axis="y", alpha=0.3); a.legend(fontsize=8)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    fig.savefig(os.path.join(DOCS, "fig_metrics_summary.png"), dpi=140)
+    plt.close(fig)
+
+    # Метрика 3 отдельным графиком: нарушения по каждому виду ограничений.
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    ax.bar(range(len(viol_keys)), tot_viol, color="#2e8b57")
+    ax.set_ylim(0, 1); ax.set_yticks([0])
+    ax.set_xticks(range(len(viol_keys))); ax.set_xticklabels(viol_labels, fontsize=8)
+    ax.set_ylabel("Нарушений (сумма по 4 наборам)")
+    ax.set_title("Метрика 3: нарушения жёстких ограничений по видам — везде 0")
+    for i, v in enumerate(tot_viol):
+        ax.annotate(str(v), (i, v), textcoords="offset points", xytext=(0, 3), ha="center", fontsize=9)
+    ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout(); fig.savefig(os.path.join(DOCS, "fig_violations.png"), dpi=140); plt.close(fig)
+
     c = conflict["optimized"]
     examples = [f"{u['title']}: {', '.join(u['reasons'])}" for u in c["unplaced"][:4]]
     distinct_reasons = sorted({r for u in c["unplaced"] for r in u["reasons"]})
@@ -200,14 +286,19 @@ def main():
               "- Всего различных формулировок причин у неразмещённых: " + str(len(distinct_reasons)) + " (" + ", ".join(distinct_reasons) + ").",
               "", "Здесь важно не то, что получилось неполное расписание, а то, что мы его честно таким и показываем: отдельный список `unplaced` с причинами, без попытки «впихнуть» выступления через нарушение правил.", "",
               "## Графики", "",
-              "![Время работы](fig_runtime.png)", "", "![Сравнение качества Q](fig_quality.png)", "", "![Простой площадок](fig_idle.png)", "",
+              "Сводный лист со всеми четырьмя обязательными метриками:", "",
+              "![Четыре метрики](fig_metrics_summary.png)", "",
+              "Отдельные графики:", "",
+              "![Время работы](fig_runtime.png)", "", "![Полнота расписания](fig_completeness.png)", "",
+              "![Нарушения по видам](fig_violations.png)", "",
+              "![Сравнение качества Q](fig_quality.png)", "", "![Простой площадок](fig_idle.png)", "",
               "## Короткие выводы", "",
               "1. Нарушений жёстких ограничений нет ни в одном прогоне — все нули.",
               "2. На каждом размере наш вариант размещает не меньше, чем простой, а простой площадок снижает заметно (например, с " + f"{rows[-1]['baseline']['idle_minutes']}" + " до " + f"{last['idle_minutes']}" + " минут на большом наборе).",
               "3. На неразрешимом наборе система показывает, что именно не разместилось и почему, а не выдаёт частичное решение за полное.",
               f"4. Цена — больше времени работы: ~{rows[0]['optimized']['time_ms']:.0f} мс на 12 выступлениях и ~{last['time_ms'] / 1000:.1f} с на 40. На целевой машине (2 ядра, 4 ГБ ОЗУ) это укладывается в ответ сервера.", "",
               "## Как пересчитать", "",
-              "`python3 scripts/experiment.py` (на Windows: `py -3 scripts/experiment.py`).",
+              "На Debian: `.venv/bin/python scripts/experiment.py`; на Windows: `.venv\\Scripts\\python.exe scripts\\experiment.py`.",
               "Исходные числа: `docs/metrics_raw.json` и `docs/metrics_results.csv`."]
     with open(os.path.join(DOCS, "metrics_report.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
