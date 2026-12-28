@@ -84,7 +84,7 @@ cat > "$USER_HOME/.config/opencode/opencode.json" <<JSON
   ]
 }
 JSON
-chown -R "$APP_USER:$APP_USER" "$USER_HOME/.config/opencode"
+chown -R "$APP_USER:$APP_USER" "$USER_HOME/.config"
 
 echo "[5/7] Регистрируем systemd-сервис..."
 SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"

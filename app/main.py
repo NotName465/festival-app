@@ -134,7 +134,7 @@ def schedule_page(request: Request, venue_id: str = "", date: str = "",
             flash(request, "Некорректный формат даты", "error")
     events = q.order_by(Event.start_time).all()
     venues = db.query(Venue).all()
-    unplaced = db.query(Event).filter(Event.status == "unplaced").all()
+    unplaced = db.query(Event).filter(Event.status.in_(["unplaced", "draft"])).all()
     conflicts = find_conflicts_for_schedule(db)
     return templates.TemplateResponse("schedule.html", base_ctx(
         request, db, user, events=events, venues=venues,

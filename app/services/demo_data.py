@@ -18,12 +18,19 @@ def load_demo_data(db: Session, conflict_mode: bool = False, reset: bool = False
         for model in (Registration, TechRider, EventResource, Event, Venue, Resource):
             db.query(model).delete()
         db.commit()
-    if db.query(User).count() == 0:
-        db.add_all([
-            User(full_name="Организатор Фестиваля", email="organizer@fest.local", password_hash=hash_password("org12345"), role="organizer"),
-            User(full_name="Посетитель Иван", email="visitor@fest.local", password_hash=hash_password("vis12345"), role="visitor"),
-            User(full_name="Посетитель Мария", email="maria@fest.local", password_hash=hash_password("vis12345"), role="visitor"),
-        ])
+    # Демо-пользователи создаются при инициализации БД (organizer, visitor),
+    # поэтому здесь добавляем только недостающих, не перезаписывая существующих.
+    demo_users = [
+        ("Организатор Фестиваля", "organizer@fest.local", "org12345", "organizer"),
+        ("Посетитель Иван", "visitor@fest.local", "vis12345", "visitor"),
+        ("Посетитель Мария", "maria@fest.local", "vis12345", "visitor"),
+    ]
+    existing_emails = {u.email for u in db.query(User).all()}
+    for full_name, email, password, role in demo_users:
+        if email not in existing_emails:
+            db.add(User(full_name=full_name, email=email,
+                        password_hash=hash_password(password), role=role))
+    db.flush()
     venues = [
         Venue(name="Главная сцена", capacity=500, location="Парк Горького, центр", is_active=True, description="Открытая большая сцена"),
         Venue(name="Малая сцена", capacity=150, location="Парк Горького, восток", is_active=True, description="Камерные выступления"),
