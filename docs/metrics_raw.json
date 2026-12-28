@@ -7,7 +7,7 @@
       "resources": 2,
       "baseline": {
         "mode": "baseline",
-        "time_ms": 1.095,
+        "time_ms": 1.781,
         "placed": 12,
         "total": 12,
         "completeness_pct": 100.0,
@@ -26,7 +26,7 @@
       },
       "optimized": {
         "mode": "optimized",
-        "time_ms": 65.975,
+        "time_ms": 110.583,
         "placed": 12,
         "total": 12,
         "completeness_pct": 100.0,
@@ -53,7 +53,7 @@
       "resources": 3,
       "baseline": {
         "mode": "baseline",
-        "time_ms": 7.854,
+        "time_ms": 12.284,
         "placed": 20,
         "total": 24,
         "completeness_pct": 83.33,
@@ -101,7 +101,7 @@
       },
       "optimized": {
         "mode": "optimized",
-        "time_ms": 439.119,
+        "time_ms": 701.397,
         "placed": 22,
         "total": 24,
         "completeness_pct": 91.67,
@@ -143,7 +143,7 @@
       "resources": 3,
       "baseline": {
         "mode": "baseline",
-        "time_ms": 26.566,
+        "time_ms": 42.33,
         "placed": 20,
         "total": 40,
         "completeness_pct": 50.0,
@@ -303,7 +303,7 @@
       },
       "optimized": {
         "mode": "optimized",
-        "time_ms": 1754.249,
+        "time_ms": 2393.956,
         "placed": 24,
         "total": 40,
         "completeness_pct": 60.0,
@@ -444,7 +444,7 @@
     "resources": 1,
     "baseline": {
       "mode": "baseline",
-      "time_ms": 3.975,
+      "time_ms": 3.865,
       "placed": 9,
       "total": 20,
       "completeness_pct": 45.0,
@@ -541,7 +541,7 @@
     },
     "optimized": {
       "mode": "optimized",
-      "time_ms": 234.254,
+      "time_ms": 222.194,
       "placed": 13,
       "total": 20,
       "completeness_pct": 65.0,
@@ -614,7 +614,7 @@
     "day_start": "2026-07-10T10:00:00",
     "day_end": "2026-07-10T22:00:00",
     "step_minutes": 15,
-    "python": "3.13.0",
+    "python": "3.13.5",
     "formula": "Q = 100000 * placed - idle_minutes"
   }
 }
