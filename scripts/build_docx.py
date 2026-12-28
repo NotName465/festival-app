@@ -30,27 +30,45 @@ MUTED = RGBColor(0x55, 0x55, 0x55)
 MAX_WIDTH_CM = 16.0
 
 
-def render_mermaid(code: str, name: str) -> str | None:
-    """Рендерит блок Mermaid в PNG; при отсутствии сети возвращает None."""
-    import hashlib
-    key = hashlib.md5(code.encode("utf-8")).hexdigest()[:12]
-    path = os.path.join(CACHE, f"{name}_{key}.png")
-    if os.path.exists(path):
-        return path
-    payload = json.dumps({"code": code, "mermaid": {"theme": "default"}}).encode("utf-8")
+def _fetch_mermaid(code: str) -> bytes | None:
+    payload = json.dumps({
+        "code": code,
+        "mermaid": {"theme": "default", "flowchart": {"nodeSpacing": 30, "rankSpacing": 40}},
+    }).encode("utf-8")
     token = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
     url = f"https://mermaid.ink/img/{token}?type=png"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=45) as resp:
-            data = resp.read()
-        from PIL import Image
-        im = Image.open(io.BytesIO(data))
-        im.save(path, format="PNG")
-        return path
-    except Exception as exc:  # сеть недоступна — оставляем код блоком
-        print(f"  Mermaid «{name}» не отрисован: {exc}", file=sys.stderr)
+            return resp.read()
+    except Exception as exc:
+        print(f"  Mermaid не отрисован: {exc}", file=sys.stderr)
         return None
+
+
+def render_mermaid(code: str, name: str) -> str | None:
+    """Рендерит блок Mermaid в PNG; высокие flowchart автоматически разворачивает LR."""
+    import hashlib
+    from PIL import Image
+    key = hashlib.md5(code.encode("utf-8")).hexdigest()[:12]
+    path = os.path.join(CACHE, f"{name}_{key}.png")
+    if os.path.exists(path):
+        return path
+    data = _fetch_mermaid(code)
+    if data is None:
+        return None
+    im = Image.open(io.BytesIO(data))
+    # На странице A4 вертикальная схема с большим числом шагов получается
+    # узкой и высотой в несколько страниц — разворачиваем слева направо.
+    if im.height / im.width > 1.2 and code.lstrip().startswith("flowchart TD"):
+        lr_code = re.sub(r"^flowchart TD", "flowchart LR", code.lstrip(), count=1)
+        lr_data = _fetch_mermaid(lr_code)
+        if lr_data:
+            lr_im = Image.open(io.BytesIO(lr_data))
+            if lr_im.height / lr_im.width < im.height / im.width:
+                data, im = lr_data, lr_im
+    im.save(path, format="PNG")
+    return path
 
 
 def set_cell_shading(cell, fill: str) -> None:
@@ -147,19 +165,15 @@ def add_picture(doc: Document, path: str, caption: str | None = None) -> None:
     from PIL import Image
     with Image.open(path) as im:
         w_px, h_px = im.size
-    width_cm = min(MAX_WIDTH_CM, 15.5)
-    height_cm = width_cm * h_px / w_px
+    # Вписываем в один лист A4: не шире 16 см и не выше 20 см.
+    scale = min(MAX_WIDTH_CM / w_px, 20.0 / h_px)
+    width_cm, height_cm = w_px * scale, h_px * scale
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(6)
     p.paragraph_format.space_after = Pt(4)
     p.paragraph_format.keep_with_next = bool(caption)
-    p.add_run().add_picture(path, width=Cm(width_cm))
-    if height_cm > 20.5:  # не вылезать за одну страницу
-        p.runs[0].height = None
-        p.runs[0].width = None
-        scale = min(MAX_WIDTH_CM / w_px, 20.0 / h_px)
-        p.runs[0].width = Cm(w_px * scale)
+    p.add_run().add_picture(path, width=Cm(width_cm), height=Cm(height_cm))
     if caption:
         c = doc.add_paragraph()
         c.alignment = WD_ALIGN_PARAGRAPH.CENTER
