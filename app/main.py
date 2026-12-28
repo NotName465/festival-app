@@ -113,13 +113,18 @@ def logout():
 
 # ---------- Страницы ----------
 @app.get("/schedule", response_class=HTMLResponse)
-def schedule_page(request: Request, venue_id: int | None = None, date: str | None = None,
+def schedule_page(request: Request, venue_id: str = "", date: str = "",
                   db: Session = Depends(get_db)):
     """Расписание с отбором по площадке и дню."""
     user = current_user(request, db)
     q = db.query(Event).filter(Event.status == "scheduled", Event.start_time.is_not(None))
+    venue_id_value: int | None = None
     if venue_id:
-        q = q.filter(Event.venue_id == venue_id)
+        try:
+            venue_id_value = int(venue_id)
+            q = q.filter(Event.venue_id == venue_id_value)
+        except ValueError:
+            venue_id = ""
     if date:
         try:
             d = datetime.strptime(date, "%Y-%m-%d").date()
@@ -134,7 +139,7 @@ def schedule_page(request: Request, venue_id: int | None = None, date: str | Non
     return templates.TemplateResponse("schedule.html", base_ctx(
         request, db, user, events=events, venues=venues,
         unplaced=unplaced, conflicts=conflicts,
-        selected_venue=venue_id, selected_date=date or "",
+        selected_venue=venue_id_value, selected_date=date or "",
         dates=["2026-07-10", "2026-07-11", "2026-07-12"],
     ))
 
