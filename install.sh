@@ -116,7 +116,7 @@ done
 curl -fsS "http://127.0.0.1:$PORT/api/state" || { echo "ОШИБКА: приложение не поднялось" >&2; exit 1; }
 echo
 
-echo "[6/7] Инициализируем базу данных..."
+echo "[6/7] Инициализируем базу и начальные данные..."
 sudo -u "$APP_USER" env FESTIVAL_DB="$APP_DIR/data/app.db" \
     "$APP_DIR/.venv/bin/python" "$APP_DIR/scripts/bootstrap_demo.py"
 

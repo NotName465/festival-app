@@ -1,10 +1,15 @@
 ﻿from __future__ import annotations
-# Инициализация БД и создание служебных аккаунтов при первом запуске.
-# Демонстрационный набор данных не загружается автоматически — им управляет организатор/скрипт.
+# Инициализация БД и загрузка начального набора данных (используется install.sh).
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.seed import init_db
+from app.db import SessionLocal
+from app.services.demo_data import load_demo_data
 
 if __name__ == "__main__":
     init_db()
-    print("Database initialized.")
+    db = SessionLocal()
+    try:
+        print(load_demo_data(db))
+    finally:
+        db.close()
