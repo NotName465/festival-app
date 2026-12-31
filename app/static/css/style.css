@@ -125,6 +125,34 @@ code { background: #eee; padding: 1px 4px; border-radius: 2px; }
 #msg {
   position: fixed; right: 16px; bottom: 16px; max-width: 400px;
   padding: 10px 14px; background: #fff; border: 1px solid #1f4e88;
+  border-left: 4px solid #1f4e88;
   box-shadow: 0 2px 8px rgba(0,0,0,.12); font-size: 13px; display: none;
+  cursor: pointer; animation: slideIn .25s ease-out;
 }
-#msg.error { border-color: #b3261e; color: #7d1a15; }
+#msg.error { border-color: #b3261e; border-left-color: #b3261e; color: #7d1a15; }
+#msg.success { border-color: #2e7d32; border-left-color: #2e7d32; color: #1b5e2b; }
+@keyframes slideIn { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+/* Сводка: KPI-карточки и полосатые диаграммы без сторонних библиотек */
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat-card { background: #fff; border: 1px solid #d8d8d0; border-left: 4px solid #1f4e88; padding: 14px 16px; }
+.stat-label { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: #666; }
+.stat-value { font-size: 26px; font-weight: 700; color: #1f4e88; margin: 6px 0; }
+.bar-row { margin-bottom: 11px; }
+.bar-head { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 4px; }
+.bar-track { height: 7px; background: #e6e6e0; border-radius: 3px; overflow: hidden; }
+.bar-fill { height: 100%; background: #1f4e88; }
+.bar-fill.alt { background: #2e7d32; }
+.charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.chart-box { margin: 0; }
+.chart-box img { width: 100%; height: auto; display: block; }
+.chart-box figcaption { font-size: 13px; color: #555; margin-top: 8px; }
+.field-error { color: #b3261e; background: #fdeceb; border-left: 3px solid #b3261e; padding: 7px 10px; font-size: 13px; }
+.field-error[hidden] { display: none; }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #1f4e88; outline-offset: 2px; }
+.table-scroll { overflow-x: auto; }
+@media (max-width: 768px) {
+  nav { gap: 8px 12px; }
+  header .top { justify-content: flex-start; }
+  .stat-value { font-size: 22px; }
+}

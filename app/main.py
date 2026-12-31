@@ -2,8 +2,9 @@
 # Все проверки прав и бизнес-правил держим здесь и в services/, чтобы обойти их через браузер не получилось.
 from __future__ import annotations
 from datetime import datetime
+from time import perf_counter
 from fastapi import FastAPI, Request, Form, HTTPException, Depends
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -24,6 +25,8 @@ from .services.demo_data import load_demo_data
 
 app = FastAPI(title="Фестиваль «Набережная»")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+# Графики из docs/ (генерируются scripts/experiment.py) показываем прямо на странице «Сводка».
+DOCS_DIR = os.path.join(os.path.dirname(BASE_DIR), "docs")
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
 # В базе и API статусы храним латиницей (на них опираются проверки и алгоритм),
@@ -95,10 +98,14 @@ def register_form(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/register")
 def register(request: Request, full_name: str = Form(...), email: str = Form(...),
-             password: str = Form(...), role: str = Form("visitor"), db: Session = Depends(get_db)):
+             password: str = Form(...), confirm_password: str | None = Form(None),
+             role: str = Form("visitor"), db: Session = Depends(get_db)):
     # Роль организатора выдаётся только при развёртывании (seed/demo), а не через публичную форму.
     if role != "visitor":
         raise HTTPException(403, "Самостоятельная регистрация доступна только посетителям")
+    if confirm_password is not None and confirm_password != password:
+        flash(request, "Пароли не совпадают", "error")
+        return RedirectResponse("/register", status_code=303)
     if len(password) < 6:
         flash(request, "Пароль должен быть не короче 6 символов", "error")
         return RedirectResponse("/register", status_code=303)
@@ -118,9 +125,15 @@ def login_form(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/login")
 def login(request: Request, email: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
-    u = db.query(User).filter(User.email == email.strip().lower()).first()
+    # Вход по почте, имени или коду участника (00000001 и т.п.) — как в проекте-референсе.
+    ident = email.strip()
+    if ident.isdigit():
+        u = db.get(User, int(ident))
+    else:
+        u = (db.query(User).filter(User.email == ident.lower()).first()
+             or db.query(User).filter(User.full_name == ident).first())
     if not u or not verify_password(password, u.password_hash):
-        flash(request, "Неверная почта или пароль", "error")
+        flash(request, "Неверная почта, имя, код участника или пароль", "error")
         return RedirectResponse("/login", status_code=303)
     resp = RedirectResponse("/schedule", status_code=303)
     resp.set_cookie("fest_session", create_session(u.id, u.role), httponly=True, samesite="lax")
@@ -180,6 +193,73 @@ def venues_page(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse("venues.html", base_ctx(
         request, db, current_user(request, db),
         venues=db.query(Venue).all(), resources=db.query(Resource).all()))
+
+def festival_stats(db: Session) -> dict:
+    """Сводка для страницы «Сводка» и /api/stats: 4 метрики + загрузка площадок и оборудования."""
+    events = db.query(Event).all()
+    venues = db.query(Venue).all()
+    resources = db.query(Resource).all()
+    scheduled = [e for e in events if e.status == "scheduled" and e.start_time is not None]
+    unplaced_count = sum(1 for e in events if e.status in ("draft", "unplaced"))
+    conflicts = find_conflicts_for_schedule(db)
+    issue_count = sum(len(c["issues"]) for c in conflicts)
+    registrations = db.query(Registration).filter(Registration.status == "active").count()
+
+    inp = to_input(db)
+    base = build_baseline(inp)
+    started = perf_counter()
+    opt = build_optimized(inp)
+    elapsed_ms = round((perf_counter() - started) * 1000, 2)
+    base_idle = int(_idle_score(inp, base))
+    opt_idle = int(_idle_score(inp, opt))
+    q_base = 100000 * len(base.placements) - base_idle
+    q_opt = 100000 * len(opt.placements) - opt_idle
+
+    total_minutes = int((FESTIVAL_END - FESTIVAL_START).total_seconds() // 60)
+    venue_bars = []
+    for v in venues:
+        evs = [e for e in scheduled if e.venue_id == v.id]
+        mins = sum(int((event_end(e) - event_block_start(e)).total_seconds() // 60)
+                   for e in evs if event_block_start(e) and event_end(e))
+        venue_bars.append({
+            "name": v.name, "events": len(evs), "minutes": mins,
+            "pct": round(min(100.0, 100.0 * mins / total_minutes), 1) if total_minutes else 0.0,
+        })
+    resource_bars = []
+    for r in resources:
+        peak = get_resource_usage(db, r.id, FESTIVAL_START, FESTIVAL_END)
+        resource_bars.append({
+            "name": r.name, "peak": peak, "total": r.total_quantity,
+            "pct": round(min(100.0, 100.0 * peak / r.total_quantity), 1) if r.total_quantity else 0.0,
+        })
+    return {
+        "total_events": len(events), "scheduled": len(scheduled), "unplaced": unplaced_count,
+        "completeness": round(100.0 * len(scheduled) / len(events), 1) if events else 0.0,
+        "conflicts": issue_count, "registrations": registrations,
+        "q_baseline": q_base, "q_optimized": q_opt, "delta_q": q_opt - q_base,
+        "idle_baseline": base_idle, "idle_optimized": opt_idle, "elapsed_ms": elapsed_ms,
+        "violations": hard_violations(inp, opt),
+        "venue_bars": venue_bars, "resource_bars": resource_bars,
+    }
+
+@app.get("/charts/{filename}", include_in_schema=False)
+def chart_file(filename: str):
+    # Отдаём только готовые PNG-графики, без доступа к остальным файлам docs/.
+    if not (filename.startswith("fig_") and filename.endswith(".png")):
+        raise HTTPException(404)
+    path = os.path.join(DOCS_DIR, os.path.basename(filename))
+    if not os.path.isfile(path):
+        raise HTTPException(404)
+    return FileResponse(path)
+
+@app.get("/stats", response_class=HTMLResponse)
+def stats_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse("stats.html", base_ctx(
+        request, db, current_user(request, db), stats=festival_stats(db)))
+
+@app.get("/api/stats")
+def api_stats(db: Session = Depends(get_db)):
+    return festival_stats(db)
 
 @app.get("/my-registrations", response_class=HTMLResponse)
 def my_registrations_page(request: Request, db: Session = Depends(get_db)):

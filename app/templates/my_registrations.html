@@ -2,9 +2,10 @@
 {% block title %}Мои записи · Набережная{% endblock %}
 {% block content %}
 <h1>Мои записи</h1>
+{% if user %}<p class="note">Код участника для входа: <code>{{ '%08d'|format(user.id) }}</code></p>{% endif %}
 <section class="box">
   {% if regs %}
-  <table>
+  <div class="table-scroll"><table>
     <thead><tr><th>Мероприятие</th><th>Начало</th><th>Площадка</th><th></th></tr></thead>
     <tbody>
     {% for r in regs %}
@@ -16,7 +17,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="note">Пока ничего нет. <a href="/schedule">Посмотреть расписание</a>.</p>{% endif %}
 </section>
 {% endblock %}

@@ -4,11 +4,11 @@
 <section class="box narrow">
   <h1>Вход</h1>
   <form method="post" action="/login" class="form">
-    <label>Почта <input type="email" name="email" required></label>
-    <label>Пароль <input type="password" name="password" required></label>
+    <label>Почта, имя или код участника <input type="text" name="email" autocomplete="username" placeholder="organizer@fest.local или 00000001" required></label>
+    <label>Пароль <input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn" type="submit">Войти</button>
   </form>
   <p class="note">Нет учётной записи? <a href="/register">Зарегистрироваться</a></p>
-  <p class="note">Тестовые логины: organizer@fest.local / org12345, visitor@fest.local / vis12345</p>
+  <p class="note">Тестовые логины: organizer@fest.local / org12345 (код 00000001), visitor@fest.local / vis12345 (код 00000002)</p>
 </section>
 {% endblock %}

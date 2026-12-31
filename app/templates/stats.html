@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Сводка · Набережная{% endblock %}
+{% block content %}
+<h1>Сводка фестиваля</h1>
+<p class="note">Показатели текущей базы и результаты алгоритма расписания. Четыре обязательные метрики: время работы, полнота, нарушения ограничений и качество относительно базового решения.</p>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Время работы алгоритма</div>
+    <div class="stat-value">{{ stats.elapsed_ms }} мс</div>
+    <div class="note">Построение улучшенного расписания на текущем наборе ({{ stats.total_events }} выступлений, {{ stats.venue_bars|length }} площадок, {{ stats.resource_bars|length }} видов оборудования)</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Полнота расписания</div>
+    <div class="stat-value">{{ stats.completeness }} %</div>
+    <div class="note">Размещено {{ stats.scheduled }} из {{ stats.total_events }}; неразмещённых и черновиков — {{ stats.unplaced }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Нарушения жёстких ограничений</div>
+    <div class="stat-value">{{ stats.conflicts + (stats.violations.values()|sum) }}</div>
+    <div class="note">В текущем расписании: {{ stats.conflicts }}; в решении алгоритма: {{ stats.violations.values()|sum }}; активных записей посетителей: {{ stats.registrations }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Качество Q и прирост</div>
+    <div class="stat-value">{{ stats.q_optimized }}</div>
+    <div class="note">Базовый способ: {{ stats.q_baseline }}; ΔQ = +{{ stats.delta_q }}; простой площадок {{ stats.idle_baseline }} → {{ stats.idle_optimized }} мин.</div>
+  </div>
+</section>
+
+<p class="note">Критерий качества: <code>Q = 100000 × размещено − простой площадок в минутах</code>, максимизируется. Формула и условия замеров описаны в <code>docs/metrics_report.md</code>.</p>
+
+<div class="two">
+  <section class="box">
+    <h2>Занятость площадок</h2>
+    {% if stats.venue_bars %}
+      {% for v in stats.venue_bars %}
+      <div class="bar-row">
+        <div class="bar-head"><span>{{ v.name }}</span><span class="note">{{ v.events }} выст. · {{ v.minutes }} мин ({{ v.pct }} %)</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width: {{ v.pct }}%"></div></div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p class="note">Площадки пока не добавлены.</p>
+    {% endif %}
+    <p class="note">Процент от окна фестиваля с учётом саундчеков.</p>
+  </section>
+  <section class="box">
+    <h2>Пиковая занятость оборудования</h2>
+    {% if stats.resource_bars %}
+      {% for r in stats.resource_bars %}
+      <div class="bar-row">
+        <div class="bar-head"><span>{{ r.name }}</span><span class="note">{{ r.peak }} из {{ r.total }} шт. ({{ r.pct }} %)</span></div>
+        <div class="bar-track"><div class="bar-fill alt" style="width: {{ r.pct }}%"></div></div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p class="note">Виды оборудования пока не добавлены.</p>
+    {% endif %}
+    <p class="note">Максимум одновременно занятых штук каждого вида по всему фестивалю.</p>
+  </section>
+</div>
+
+<h2>Графики экспериментов</h2>
+<div class="charts-grid">
+  <figure class="box chart-box"><img src="/charts/fig_runtime.png" alt="Время работы алгоритма при увеличении числа мероприятий"><figcaption>Время работы при росте числа мероприятий</figcaption></figure>
+  <figure class="box chart-box"><img src="/charts/fig_completeness.png" alt="Полнота расписания на обычном и конфликтном наборах"><figcaption>Полнота расписания: обычный и конфликтный наборы</figcaption></figure>
+  <figure class="box chart-box"><img src="/charts/fig_violations.png" alt="Число нарушений жёстких ограничений по видам"><figcaption>Нарушения жёстких ограничений по видам</figcaption></figure>
+  <figure class="box chart-box"><img src="/charts/fig_quality.png" alt="Сравнение качества с базовым решением"><figcaption>Сравнение качества с базовым решением</figcaption></figure>
+</div>
+{% endblock %}

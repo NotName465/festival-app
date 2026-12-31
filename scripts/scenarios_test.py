@@ -40,6 +40,8 @@ def main():
         check("Регистрация нового посетителя", "303 /login", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
         r = client.post("/register", data={"full_name":"Самозванец","email":"fake-org@fest.local","password":"pass12345","role":"organizer"}, follow_redirects=False)
         check("Запрет самостоятельной регистрации организатором", "403", str(r.status_code), r.status_code == 403)
+        r = client.post("/register", data={"full_name":"Опечатка","email":"typo@fest.local","password":"pass12345","confirm_password":"pass54321"}, follow_redirects=False)
+        check("Отказ при несовпадении паролей", "303 /register", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303 and r.headers.get("location") == "/register")
         r = client.post("/login", data={"email":"new@fest.local","password":"pass12345"}, follow_redirects=False)
         check("Вход посетителя", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
         r = client.get("/organizer", follow_redirects=False)
@@ -50,6 +52,11 @@ def main():
         check("Запрет редактирования посетителем", "403", str(r.status_code), r.status_code == 403)
         r = client.post("/login", data={"email":"organizer@fest.local","password":"org12345"}, follow_redirects=False)
         check("Вход организатора", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+        client.post("/logout")
+        r = client.post("/login", data={"email":"00000001","password":"org12345"}, follow_redirects=False)
+        check("Вход по коду участника", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+        r = client.post("/login", data={"email":"Организатор Фестиваля","password":"org12345"}, follow_redirects=False)
+        check("Вход по имени", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
 
         # 2. Program, venues, resources, rider
         r = client.post("/api/venues", data={"name":"Тестовая сцена","capacity":"100","is_active":"true"})
@@ -190,6 +197,13 @@ def main():
         check("Возврат к обычному набору через API", "200 loaded, 8 событий",
               f"{r.status_code} {r.json().get('status')}, {r.json().get('events')}",
               r.status_code == 200 and r.json().get("events") == 8)
+        r = client.get("/stats")
+        s = client.get("/api/stats").json()
+        check("Страница сводки и метрики", "200, 4 метрики, ΔQ>0, 0 нарушений",
+              f"{r.status_code}, время={s.get('elapsed_ms')}мс, полнота={s.get('completeness')}%, нарушений={s.get('conflicts')}, dQ={s.get('delta_q')}",
+              r.status_code == 200 and "Сводка фестиваля" in r.text and s.get("conflicts") == 0
+              and sum(s.get("violations", {}).values()) == 0 and s.get("delta_q", 0) > 0
+              and "Критерий качества" in r.text)
         # финальная очистка: убираем временных пользователей и оставляем чистый демо-набор
         db = SessionLocal()
         clear_db(db)

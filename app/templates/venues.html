@@ -35,7 +35,7 @@
 
 <section class="box">
   <h2>Площадки</h2>
-  <table>
+  <div class="table-scroll"><table>
     <thead><tr><th>Название</th><th>Вместимость</th><th>Место</th><th>Состояние</th>{% if user and user.role == 'organizer' %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for v in venues %}
@@ -50,7 +50,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% if user and user.role == 'organizer' %}
   <h2 style="margin-top:14px">Изменить площадку</h2>
   {% for v in venues %}
@@ -72,12 +72,12 @@
 
 <section class="box">
   <h2>Виды оборудования</h2>
-  <table>
+  <div class="table-scroll"><table>
     <thead><tr><th>Вид оборудования</th><th>Категория</th><th>Всего штук</th><th>Описание</th></tr></thead>
     <tbody>
     {% for r in resources %}<tr><td><strong>{{ r.name }}</strong></td><td>{{ kind_label(r.kind) }}</td><td>{{ r.total_quantity }}</td><td class="note">{{ r.description }}</td></tr>{% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% if user and user.role == 'organizer' %}
   <h2 style="margin-top:14px">Изменить вид оборудования</h2>
   {% for r in resources %}

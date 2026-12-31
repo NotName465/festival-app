@@ -15,6 +15,7 @@
       <a href="/schedule">Расписание</a>
       <a href="/program">Программа</a>
       <a href="/venues">Площадки и оборудование</a>
+      <a href="/stats">Сводка</a>
       {% if user %}
         <a href="/my-registrations">Мои записи</a>
         <span class="who">{{ user.full_name }}{% if user.role == 'organizer' %} (организатор){% else %} (посетитель){% endif %}</span>

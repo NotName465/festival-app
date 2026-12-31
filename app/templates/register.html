@@ -4,9 +4,11 @@
 <section class="box narrow">
   <h1>Новая учётная запись</h1>
   <form method="post" action="/register" class="form">
-    <label>Имя и фамилия <input type="text" name="full_name" required></label>
-    <label>Почта <input type="email" name="email" required></label>
-    <label>Пароль (от 6 символов) <input type="password" name="password" minlength="6" required></label>
+    <label>Имя и фамилия <input type="text" name="full_name" autocomplete="name" required></label>
+    <label>Почта <input type="email" name="email" autocomplete="email" required></label>
+    <label>Пароль (от 6 символов) <input type="password" name="password" autocomplete="new-password" minlength="6" required></label>
+    <label>Повторите пароль <input type="password" name="confirm_password" autocomplete="new-password" minlength="6" required></label>
+    <div id="reg-error" class="field-error" role="alert" hidden></div>
     <p class="note">Регистрация создаёт учётную запись посетителя. Учётные данные организатора выдаются заранее.</p>
     <button class="btn" type="submit">Зарегистрироваться</button>
   </form>

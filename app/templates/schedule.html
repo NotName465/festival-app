@@ -34,7 +34,7 @@
 <section class="box">
   <h2>Запланировано: {{ events|length }}</h2>
   {% if events %}
-  <table>
+  <div class="table-scroll"><table>
     <thead><tr><th>Начало</th><th>Конец</th><th>Мероприятие</th><th>Площадка</th><th>Участник</th><th>Жанр</th><th>Вместимость</th><th></th></tr></thead>
     <tbody>
     {% for e in events %}
@@ -52,7 +52,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="note">По этим фильтрам ничего нет.</p>{% endif %}
 </section>
 

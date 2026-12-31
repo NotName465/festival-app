@@ -1,6 +1,39 @@
 ﻿(function(){
-  const toast = document.createElement('div'); toast.id='msg'; document.body.appendChild(toast);
-  function show(msg, isErr){ toast.textContent = msg; toast.className = isErr ? 'error' : ''; toast.style.display='block'; setTimeout(()=>toast.style.display='none', 4500); }
+  // Уведомление: success/error, aria-live, закрытие по клику.
+  const toast = document.createElement('div');
+  toast.id = 'msg';
+  toast.setAttribute('role', 'status');
+  toast.setAttribute('aria-live', 'polite');
+  document.body.appendChild(toast);
+  let toastTimer = null;
+  function show(msg, isErr){
+    toast.textContent = msg;
+    toast.className = isErr ? 'error show' : 'success show';
+    toast.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>{ toast.className = isErr ? 'error' : 'success'; toast.style.display='none'; }, 5000);
+  }
+  toast.addEventListener('click', ()=>{ toast.style.display = 'none'; });
+
+  // Регистрация: проверяем совпадение паролей до отправки и не даём дублировать запрос.
+  const regForm = document.querySelector('form[action="/register"]');
+  if(regForm){
+    regForm.addEventListener('submit', e=>{
+      const pass = regForm.querySelector('[name="password"]');
+      const confirm = regForm.querySelector('[name="confirm_password"]');
+      const err = document.getElementById('reg-error');
+      if(pass && confirm && pass.value !== confirm.value){
+        e.preventDefault();
+        if(err){ err.textContent = 'Пароли не совпадают'; err.hidden = false; }
+        confirm.focus();
+        return;
+      }
+      if(err){ err.hidden = true; err.textContent = ''; }
+      const btn = regForm.querySelector('button[type="submit"]');
+      if(btn){ btn.disabled = true; btn.textContent = 'Регистрация...'; }
+    });
+  }
+
   async function postForm(form){
     const fd = new FormData(form);
     const r = await fetch(form.action, {method:'POST', body:fd});
@@ -20,17 +53,24 @@
   document.querySelectorAll('form.js-ajax').forEach(f=>{
     f.addEventListener('submit', async e=>{
       e.preventDefault();
-      const ok = await postForm(f);
-      if(ok && f.dataset.reload === 'true') location.reload();
+      const btn = f.querySelector('button[type="submit"]');
+      if(btn) btn.disabled = true;
+      try {
+        const ok = await postForm(f);
+        if(ok && f.dataset.reload === 'true') location.reload();
+      } finally {
+        if(btn) btn.disabled = false;
+      }
     });
   });
   document.querySelectorAll('.js-register').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
       if(window.FEST_ROLE !== 'visitor'){ show('Запись доступна только посетителям', true); return; }
+      btn.disabled = true;
       const r = await fetch('/api/events/'+btn.dataset.id+'/register',{method:'POST'});
       const d = await r.json().catch(()=>({}));
       if(r.ok){ show('Запись оформлена. Осталось мест: '+d.remaining); btn.textContent='Вы записаны'; btn.disabled=true; }
-      else show(d.detail || 'Не удалось записаться', true);
+      else { show(d.detail || 'Не удалось записаться', true); btn.disabled = false; }
     });
   });
   document.querySelectorAll('.js-unregister').forEach(btn=>{
