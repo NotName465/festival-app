@@ -116,7 +116,7 @@ done
 curl -fsS "http://127.0.0.1:$PORT/api/state" || { echo "ОШИБКА: приложение не поднялось" >&2; exit 1; }
 echo
 
-echo "[6/7] Загружаем демо-данные..."
+echo "[6/7] Инициализируем базу данных..."
 sudo -u "$APP_USER" env FESTIVAL_DB="$APP_DIR/data/app.db" \
     "$APP_DIR/.venv/bin/python" "$APP_DIR/scripts/bootstrap_demo.py"
 
@@ -139,7 +139,7 @@ for MODEL in $OPENCODE_MODELS; do
     fi
 done
 if [[ "$OPENCODE_RAN" -eq 0 ]]; then
-    echo "ПРЕДУПРЕЖДЕНИЕ: opencode не завершился, но приложение и демо-данные работают." >&2
+    echo "ПРЕДУПРЕЖДЕНИЕ: opencode не завершился, но приложение и база данных готовы." >&2
     tail -n 20 "$LOG_DIR/opencode_install.log" >&2 || true
 fi
 

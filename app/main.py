@@ -680,3 +680,9 @@ def api_unregister(event_id: int, user: User = Depends(require_user), db: Sessio
 @app.get("/api/state")
 def api_state(db: Session = Depends(get_db)):
     return {"events": len(db.query(Event).all()), "venues": len(db.query(Venue).all())}
+
+@app.get("/health")
+def health(db: Session = Depends(get_db)):
+    # Простая проверка, что приложение и БД отвечают.
+    db.query(Event.id).limit(1).all()
+    return {"ok": True}
