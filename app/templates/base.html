@@ -17,7 +17,6 @@
       <a href="/venues">Площадки и оборудование</a>
       {% if user %}
         <a href="/my-registrations">Мои записи</a>
-        {% if user.role == 'organizer' %}<a href="/organizer"><strong>Организатору</strong></a>{% endif %}
         <span class="who">{{ user.full_name }}{% if user.role == 'organizer' %} (организатор){% else %} (посетитель){% endif %}</span>
         <form method="post" action="/logout" style="display:inline"><button class="link" type="submit">выйти</button></form>
       {% else %}

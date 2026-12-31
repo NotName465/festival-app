@@ -43,7 +43,7 @@ def main():
         r = client.post("/login", data={"email":"new@fest.local","password":"pass12345"}, follow_redirects=False)
         check("Вход посетителя", "303 /schedule", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
         r = client.get("/organizer", follow_redirects=False)
-        check("Запрет доступа посетителя к панели организатора", "303 /login", f"{r.status_code} {r.headers.get('location')}", r.status_code == 303)
+        check("???????? /organizer ???????", "404", str(r.status_code), r.status_code == 404)
         r = client.post("/api/demo/load")
         check("Запрет ORGANIZER API для посетителя", "403", str(r.status_code), r.status_code == 403)
         r = client.post("/api/events/1/edit", data={"title":"Не разрешено"})
@@ -163,9 +163,8 @@ def main():
         check("Причины неразмещённых на странице расписания", "200, причина совпадает с API",
               f"{r.status_code}, reason={'Причина:' in r.text}, api_reason_in_page={bool(api_reason) and api_reason in r.text}",
               r.status_code == 200 and "Причина:" in r.text and bool(api_reason) and api_reason in r.text)
-        r = client.get("/organizer")
-        check("Причины неразмещённых в панели организатора", "200, список есть",
-              f"{r.status_code}, block={'Не разместились:' in r.text}", r.status_code == 200 and "Не разместились:" in r.text)
+        r = client.get("/organizer", follow_redirects=False)
+        check("???????? /organizer ??????? ? ??? ????????????", "404", str(r.status_code), r.status_code == 404)
         r = client.post("/api/conflicts/scan")
         scan = r.json()
         check("Сканирование конфликтов", "200 ok, причины есть",

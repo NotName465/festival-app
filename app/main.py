@@ -189,29 +189,6 @@ def my_registrations_page(request: Request, db: Session = Depends(get_db)):
     regs = db.query(Registration).filter(Registration.user_id == user.id, Registration.status == "active").all()
     return templates.TemplateResponse("my_registrations.html", base_ctx(request, db, user, regs=regs))
 
-@app.get("/organizer", response_class=HTMLResponse)
-def organizer_page(request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
-    if not user or user.role != "organizer":
-        flash(request, "Доступ только для организатора", "error")
-        return RedirectResponse("/login", status_code=303)
-    inp = to_input(db)
-    base = build_baseline(inp)
-    opt = build_optimized(inp)
-    return templates.TemplateResponse("organizer.html", base_ctx(
-        request, db, user,
-        events=db.query(Event).all(), venues=db.query(Venue).all(), resources=db.query(Resource).all(),
-        conflicts=find_conflicts_for_schedule(db),
-        base_placed=len(base.placements), base_idle=_idle_score(inp, base),
-        opt_placed=len(opt.placements), opt_idle=_idle_score(inp, opt),
-        base_violations=hard_violations(inp, base), opt_violations=hard_violations(inp, opt),
-        opt_preview={eid: (db.get(Venue, p.venue_id).name, p.start.strftime("%d.%m %H:%M")) for eid, p in opt.placements.items()},
-        unplaced=[{"id": e.id, "title": e.title, "reasons": e.unplaced_reason or "нет свободного временного интервала с учётом всех ограничений"}
-                  for e in db.query(Event).filter(Event.status == "unplaced").all()],
-        preview_available=True,
-    ))
-
-# ---------- API для организатора ----------
 @app.post("/api/demo/load")
 def api_load_demo(request: Request, conflict_mode: bool = False, reset: bool = False,
                   user: User = Depends(require_organizer), db: Session = Depends(get_db)):
