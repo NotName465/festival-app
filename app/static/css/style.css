@@ -76,6 +76,15 @@ input, select, textarea {
 input:focus, select:focus { outline: 1px solid #1f4e88; border-color: #1f4e88; }
 .check { flex-direction: row; align-items: center; gap: 6px; }
 .form { display: flex; flex-direction: column; gap: 10px; }
+.form .full { grid-column: 1 / -1; }
+.field-title { display: block; font-size: 13px; color: #555; margin-bottom: 6px; }
+.equip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.equip-row {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  background: #fafaf7; border: 1px solid #e2e2dc; border-radius: 3px; padding: 6px 9px;
+}
+.equip-row .check { flex: 1; gap: 7px; cursor: pointer; }
+.equip-qty { width: 72px; flex: none; }
 .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 
 .btn {

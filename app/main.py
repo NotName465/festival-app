@@ -256,12 +256,38 @@ def api_toggle_venue(venue_id: int, user: User = Depends(require_organizer), db:
     db.commit()
     return {"ok": True, "is_active": v.is_active}
 
+def parse_resource_needs(form, resource_ids: list[int], db: Session) -> dict[int, int]:
+    """Собрать, сколько штук каждого вида оборудования нужно выступлению.
+    Для каждого отмеченного resource_ids берём поле qty_<id>; если его нет — 1 штука."""
+    needs: dict[int, int] = {}
+    for rid in set(resource_ids):
+        res = db.get(Resource, rid)
+        if not res:
+            raise HTTPException(400, f"Вид оборудования #{rid} не найден")
+        raw = form.get(f"qty_{rid}")
+        try:
+            qty = int(raw) if raw not in (None, "") else 1
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"Некорректное количество для «{res.name}»")
+        if qty < 1:
+            raise HTTPException(400, f"Количество для «{res.name}» должно быть не меньше 1")
+        if qty > res.total_quantity:
+            raise HTTPException(400, f"«{res.name}» всего {res.total_quantity} шт. — столько и можно указать")
+        needs[rid] = qty
+    return needs
+
 @app.post("/api/resources")
 def api_create_resource(name: str = Form(...), total_quantity: int = Form(1), kind: str = Form("equipment"),
+                        description: str = Form(""),
                         user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+    name = name.strip()
+    if not name:
+        raise HTTPException(400, "Название вида оборудования не может быть пустым")
     if total_quantity < 1:
         raise HTTPException(400, "Количество должно быть ≥ 1")
-    r = Resource(name=name, total_quantity=total_quantity, kind=kind)
+    if db.query(Resource).filter(Resource.name == name).first():
+        raise HTTPException(400, "Такой вид оборудования уже добавлен")
+    r = Resource(name=name, total_quantity=total_quantity, kind=kind.strip() or "equipment", description=description.strip())
     db.add(r); db.commit()
     return {"ok": True, "id": r.id}
 
@@ -290,12 +316,12 @@ def api_edit_resource(resource_id: int, name: str = Form(...), total_quantity: i
     return {"ok": True, "total_quantity": r.total_quantity}
 
 @app.post("/api/events")
-def api_create_event(title: str = Form(...), description: str = Form(""), genre: str = Form(""),
-                     speaker: str = Form(""), duration_minutes: int = Form(60), required_capacity: int = Form(0),
-                     sound_check_minutes: int = Form(0), needs_sound: bool = Form(True),
-                     needs_light: bool = Form(False), needs_projector: bool = Form(False),
-                     resource_ids: list[int] = Form([]),
-                     user: User = Depends(require_organizer), db: Session = Depends(get_db)):
+async def api_create_event(request: Request, title: str = Form(...), description: str = Form(""), genre: str = Form(""),
+                           speaker: str = Form(""), duration_minutes: int = Form(60), required_capacity: int = Form(0),
+                           sound_check_minutes: int = Form(0), needs_sound: bool = Form(True),
+                           needs_light: bool = Form(False), needs_projector: bool = Form(False),
+                           resource_ids: list[int] = Form([]),
+                           user: User = Depends(require_organizer), db: Session = Depends(get_db)):
     if not title.strip():
         raise HTTPException(400, "Название не может быть пустым")
     if duration_minutes < 15 or duration_minutes > 600:
@@ -304,21 +330,19 @@ def api_create_event(title: str = Form(...), description: str = Form(""), genre:
         raise HTTPException(400, "Требуемое число мест не может быть отрицательным")
     if not 0 <= sound_check_minutes <= 120:
         raise HTTPException(400, "Саундчек должен быть от 0 до 120 минут")
-    for rid in set(resource_ids):
-        if not db.get(Resource, rid):
-            raise HTTPException(400, f"Ресурс #{rid} не найден")
+    needs = parse_resource_needs(await request.form(), resource_ids, db)
     ev = Event(title=title.strip(), description=description, genre=genre, speaker=speaker,
                duration_minutes=duration_minutes, required_capacity=required_capacity, status="draft")
     db.add(ev); db.flush()
     db.add(TechRider(event_id=ev.id, sound_check_minutes=sound_check_minutes, needs_sound=needs_sound,
                      needs_light=needs_light, needs_projector=needs_projector))
-    for rid in set(resource_ids):
-        db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=1))
+    for rid, qty in needs.items():
+        db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=qty))
     db.commit()
     return {"ok": True, "id": ev.id}
 
 @app.post("/api/events/{event_id}/edit")
-def api_edit_event(event_id: int,
+async def api_edit_event(request: Request, event_id: int,
                    title: str | None = Form(None), description: str | None = Form(None),
                    genre: str | None = Form(None), speaker: str | None = Form(None),
                    duration_minutes: int | None = Form(None), required_capacity: int | None = Form(None),
@@ -360,13 +384,13 @@ def api_edit_event(event_id: int,
         rider.needs_light = needs_light
         rider.needs_projector = needs_projector
     if edit_resources:
-        for rid in set(resource_ids):
-            if not db.get(Resource, rid):
-                raise HTTPException(400, f"Ресурс #{rid} не найден")
+        needs = parse_resource_needs(await request.form(), resource_ids, db)
         db.query(EventResource).filter(EventResource.event_id == ev.id).delete()
         db.flush()
-        for rid in set(resource_ids):
-            db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=1))
+        for rid, qty in needs.items():
+            db.add(EventResource(event_id=ev.id, resource_id=rid, quantity=qty))
+        db.flush()
+        db.expire(ev, ["resource_links"])
     new_status = status or ev.status
     # Всё, что не «запланировано», не держит сцену и не держит записи зрителей.
     if new_status != "scheduled":
@@ -415,13 +439,24 @@ def api_edit_event(event_id: int,
 
 @app.post("/api/events/{event_id}/resources")
 def api_set_event_resources(event_id: int, resource_ids: list[int] = Form([]),
+                            quantities: list[int] = Form([]),
                             user: User = Depends(require_organizer), db: Session = Depends(get_db)):
     ev = db.get(Event, event_id)
     if not ev:
         raise HTTPException(404)
-    db.query(EventResource).filter(EventResource.event_id == event_id).delete()
+    qty_by_rid = dict(zip(resource_ids, quantities))
+    needs = {}
     for rid in set(resource_ids):
-        db.add(EventResource(event_id=event_id, resource_id=rid, quantity=1))
+        res = db.get(Resource, rid)
+        if not res:
+            raise HTTPException(400, f"Вид оборудования #{rid} не найден")
+        qty = qty_by_rid.get(rid, 1)
+        if qty < 1 or qty > res.total_quantity:
+            raise HTTPException(400, f"«{res.name}» нужно от 1 до {res.total_quantity} шт.")
+        needs[rid] = qty
+    db.query(EventResource).filter(EventResource.event_id == event_id).delete()
+    for rid, qty in needs.items():
+        db.add(EventResource(event_id=event_id, resource_id=rid, quantity=qty))
     db.commit()
     return {"ok": True}
 

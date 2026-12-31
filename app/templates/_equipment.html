@@ -1,0 +1,23 @@
+{# Выбор видов оборудования и количества штук для одного выступления.
+   links — список EventResource выступления (для формы редактирования). #}
+{% macro equipment_picker(resources, links=None) %}
+{% set links = links or [] %}
+{% if resources %}
+<div class="equip-grid">
+  {% for r in resources %}
+  {% set item = namespace(qty=1, chosen=false) %}
+  {% for l in links %}{% if l.resource_id == r.id %}{% set item.qty = l.quantity %}{% set item.chosen = true %}{% endif %}{% endfor %}
+  <div class="equip-row">
+    <label class="check">
+      <input type="checkbox" name="resource_ids" value="{{ r.id }}" {% if item.chosen %}checked{% endif %}>
+      <span>{{ r.name }} <span class="note">(всего {{ r.total_quantity }} шт.)</span></span>
+    </label>
+    <input type="number" class="equip-qty" name="qty_{{ r.id }}" min="1" max="{{ r.total_quantity }}" value="{{ item.qty }}" aria-label="Сколько штук: {{ r.name }}">
+  </div>
+  {% endfor %}
+</div>
+<p class="note">Отметьте нужные виды оборудования и укажите, сколько штук каждого нужно выступлению. Нельзя запросить больше, чем есть на фестивале.</p>
+{% else %}
+<p class="note">Виды оборудования пока не добавлены. Организатор создаёт их на странице «Площадки и оборудование».</p>
+{% endif %}
+{% endmacro %}

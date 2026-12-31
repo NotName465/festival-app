@@ -72,6 +72,21 @@ def main():
         check("Редактирование площадки", "200", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
         r = client.post("/api/resources/1/edit", data={"name":"Звук","total_quantity":"2","kind":"equipment"})
         check("Редактирование ресурса", "200", f"{r.status_code} {r.json().get('ok')}", r.status_code == 200)
+        r = client.post("/api/resources", data={"name":"Тестовые колонки","total_quantity":"3","kind":"sound","description":"Пара колонок"})
+        col_id = r.json().get("id")
+        check("Добавление конкретного вида оборудования", "200 ok",
+              f"{r.status_code} id={col_id}", r.status_code == 200 and bool(col_id))
+        r = client.post(f"/api/events/{eid}/edit", data={"edit_resources":"1", "resource_ids":str(col_id), f"qty_{col_id}":"2"})
+        db = SessionLocal()
+        link = db.query(EventResource).filter(EventResource.event_id == eid, EventResource.resource_id == col_id).first()
+        got_qty = link.quantity if link else None
+        db.close()
+        check("Выбор вида оборудования и количества штук", "200, 2 шт.",
+              f"{r.status_code}, {got_qty} шт.", r.status_code == 200 and got_qty == 2)
+        r = client.post(f"/api/events/{eid}/edit", data={"edit_resources":"1", "resource_ids":str(col_id), f"qty_{col_id}":"4"})
+        check("Отказ при запросе больше доступного количества", "400", str(r.status_code), r.status_code == 400)
+        r = client.post(f"/api/events/{eid}/edit", data={"edit_resources":"1", "resource_ids":str(col_id), f"qty_{col_id}":"3"})
+        check("Изменение количества до максимума", "200", str(r.status_code), r.status_code == 200)
 
         # 3. Schedule generation (baseline vs optimized)
         r = client.post("/api/schedule/generate", data={"mode":"optimized"})

@@ -1,4 +1,5 @@
 ﻿{% extends "base.html" %}
+{% from "_equipment.html" import equipment_picker %}
 {% block title %}Программа · Набережная{% endblock %}
 {% block content %}
 <h1>Программа фестиваля</h1>
@@ -17,11 +18,10 @@
     <label class="check"><input type="checkbox" name="needs_sound" checked> звук</label>
     <label class="check"><input type="checkbox" name="needs_light"> свет</label>
     <label class="check"><input type="checkbox" name="needs_projector"> проектор</label>
-    <label>Оборудование
-      <select name="resource_ids" multiple size="3">
-        {% for r in resources %}<option value="{{ r.id }}">{{ r.name }} (всего {{ r.total_quantity }})</option>{% endfor %}
-      </select>
-    </label>
+    <div class="full">
+      <span class="field-title">Нужное оборудование</span>
+      {{ equipment_picker(resources) }}
+    </div>
     <div><button class="btn" type="submit">Добавить</button></div>
   </form>
 </section>
@@ -30,7 +30,7 @@
 <section class="box">
   <h2>Всего: {{ events|length }}</h2>
   <table>
-    <thead><tr><th>Название</th><th>Жанр / исполнитель</th><th>Сколько идёт</th><th>Нужно мест</th><th>Статус</th><th>Когда и где</th>{% if user and user.role == 'organizer' %}<th>Райдер</th>{% endif %}</tr></thead>
+    <thead><tr><th>Название</th><th>Жанр / исполнитель</th><th>Сколько идёт</th><th>Нужно мест</th><th>Оборудование</th><th>Статус</th><th>Когда и где</th>{% if user and user.role == 'organizer' %}<th>Райдер</th>{% endif %}</tr></thead>
     <tbody>
     {% for e in events %}
       <tr>
@@ -38,6 +38,7 @@
         <td>{{ e.genre }}<br><span class="note">{{ e.speaker }}</span></td>
         <td>{{ e.duration_minutes }} мин</td>
         <td>от {{ e.required_capacity }}</td>
+        <td>{% for l in e.resource_links %}{{ l.resource.name }} × {{ l.quantity }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
         <td><span class="tag {{ e.status }}">{{ status_label(e.status) }}</span></td>
         <td>{% if e.start_time %}{{ e.start_time.strftime('%d.%m %H:%M') }}<br>{{ e.venue.name if e.venue else '' }}{% else %}—{% endif %}</td>
         {% if user and user.role == 'organizer' %}
@@ -89,13 +90,10 @@
       <label>Начало <input name="start_time" value="{{ e.start_time.strftime('%Y-%m-%dT%H:%M') if e.start_time else '' }}" placeholder="ГГГГ-ММ-ДДTЧЧ:ММ"></label>
       <label>Саундчек, мин <input type="number" name="sound_check_minutes" value="{{ e.tech_rider.sound_check_minutes if e.tech_rider else 0 }}" min="0" max="120"></label>
       <label>Описание <input name="description" value="{{ e.description }}"></label>
-      <label>Оборудование
-        <select name="resource_ids" multiple size="3">
-          {% for r in resources %}
-          <option value="{{ r.id }}" {% if r.id in e.resource_links|map(attribute='resource_id')|list %}selected{% endif %}>{{ r.name }}</option>
-          {% endfor %}
-        </select>
-      </label>
+      <div class="full">
+        <span class="field-title">Нужное оборудование</span>
+        {{ equipment_picker(resources, e.resource_links) }}
+      </div>
       <label class="check"><input type="checkbox" name="needs_sound" value="true" {% if e.tech_rider and e.tech_rider.needs_sound %}checked{% endif %}> звук</label>
       <label class="check"><input type="checkbox" name="needs_light" value="true" {% if e.tech_rider and e.tech_rider.needs_light %}checked{% endif %}> свет</label>
       <label class="check"><input type="checkbox" name="needs_projector" value="true" {% if e.tech_rider and e.tech_rider.needs_projector %}checked{% endif %}> проектор</label>
