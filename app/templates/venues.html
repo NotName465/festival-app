@@ -54,9 +54,9 @@
   {% if user and user.role == 'organizer' %}
   <h2 style="margin-top:14px">Изменить площадку</h2>
   {% for v in venues %}
-  <details style="margin-bottom:8px">
+  <details class="edit-card">
     <summary>{{ v.name }} ({{ v.capacity }} мест)</summary>
-    <form method="post" action="/api/venues/{{ v.id }}/edit" class="form three js-ajax" data-reload="true" style="margin-top:8px">
+    <form method="post" action="/api/venues/{{ v.id }}/edit" class="form three js-ajax edit-body" data-reload="true">
       <label>Название <input name="name" value="{{ v.name }}" required></label>
       <label>Вместимость <input type="number" name="capacity" value="{{ v.capacity }}" min="1" required></label>
       <label>Где находится <input name="location" value="{{ v.location }}"></label>
@@ -81,9 +81,9 @@
   {% if user and user.role == 'organizer' %}
   <h2 style="margin-top:14px">Изменить вид оборудования</h2>
   {% for r in resources %}
-  <details style="margin-bottom:8px">
+  <details class="edit-card">
     <summary>{{ r.name }} ({{ r.total_quantity }} шт.)</summary>
-    <form method="post" action="/api/resources/{{ r.id }}/edit" class="form three js-ajax" data-reload="true" style="margin-top:8px">
+    <form method="post" action="/api/resources/{{ r.id }}/edit" class="form three js-ajax edit-body" data-reload="true">
       <label>Вид оборудования <input name="name" value="{{ r.name }}" required></label>
       <label>Категория
         <select name="kind">
@@ -99,3 +99,4 @@
   {% endif %}
 </section>
 {% endblock %}
+

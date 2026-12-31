@@ -64,9 +64,9 @@
   <h2>Изменить выступление</h2>
   <p class="note">Можно поправить параметры, требования, статус и райдер. Если правка ломает уже составленное расписание, сервер её не сохранит и скажет, что именно мешает.</p>
   {% for e in events %}
-  <details style="margin-bottom:10px">
+  <details class="edit-card">
     <summary><strong>{{ e.title }}</strong> [{{ status_label(e.status) }}]</summary>
-    <form method="post" action="/api/events/{{ e.id }}/edit" class="form three js-ajax" data-reload="true" style="margin-top:10px">
+    <form method="post" action="/api/events/{{ e.id }}/edit" class="form three js-ajax edit-body" data-reload="true">
       <input type="hidden" name="edit_rider" value="1">
       <input type="hidden" name="edit_resources" value="1">
       <label>Название <input name="title" value="{{ e.title }}" required></label>
@@ -104,3 +104,4 @@
 </section>
 {% endif %}
 {% endblock %}
+
