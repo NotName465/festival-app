@@ -99,6 +99,8 @@ tr:hover td { background: #fafaf7; }
   font-size: 12px; background: #e6e8ec;
 }
 .tag.scheduled { background: #dff0e2; color: #1b5e2b; }
+.tag.completed { background: #dfeaf5; color: #1f4e88; }
+.tag.draft { background: #eceef2; color: #555; }
 .tag.unplaced { background: #fff0d6; color: #8a4b00; }
 .tag.cancelled { background: #fbe0de; color: #8f1d18; }
 .tag.free { background: #dff0e2; color: #1b5e2b; }
@@ -110,7 +112,6 @@ code { background: #eee; padding: 1px 4px; border-radius: 2px; }
 .flash.error { background: #fdeceb; border-color: #b3261e; color: #7d1a15; }
 .flash.success { background: #e9f5eb; border-color: #2e7d32; color: #1b5e2b; }
 .inline { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-footer { text-align: center; color: #888; font-size: 12px; padding: 14px; border-top: 1px solid #ddd; }
 
 #msg {
   position: fixed; right: 16px; bottom: 16px; max-width: 400px;

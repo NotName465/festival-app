@@ -20,7 +20,11 @@
     <form method="post" action="/api/resources" class="form js-ajax" data-reload="true">
       <label>Название <input name="name" required></label>
       <label>Сколько штук <input type="number" name="total_quantity" value="1" min="1" required></label>
-      <label>Вид <input name="kind" value="equipment"></label>
+      <label>Вид
+        <select name="kind">
+          {% for k, label in KIND_LABELS.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}
+        </select>
+      </label>
       <button class="btn" type="submit">Добавить</button>
     </form>
   </section>
@@ -69,7 +73,7 @@
   <table>
     <thead><tr><th>Название</th><th>Вид</th><th>Всего</th></tr></thead>
     <tbody>
-    {% for r in resources %}<tr><td>{{ r.name }}</td><td>{{ r.kind }}</td><td>{{ r.total_quantity }}</td></tr>{% endfor %}
+    {% for r in resources %}<tr><td>{{ r.name }}</td><td>{{ kind_label(r.kind) }}</td><td>{{ r.total_quantity }}</td></tr>{% endfor %}
     </tbody>
   </table>
   {% if user and user.role == 'organizer' %}
@@ -80,7 +84,11 @@
     <form method="post" action="/api/resources/{{ r.id }}/edit" class="form three js-ajax" data-reload="true" style="margin-top:8px">
       <label>Название <input name="name" value="{{ r.name }}" required></label>
       <label>Сколько штук <input type="number" name="total_quantity" value="{{ r.total_quantity }}" min="1" required></label>
-      <label>Вид <input name="kind" value="{{ r.kind }}"></label>
+      <label>Вид
+        <select name="kind">
+          {% for k, label in KIND_LABELS.items() %}<option value="{{ k }}" {% if r.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
       <div><button class="btn" type="submit">Сохранить</button></div>
     </form>
   </details>

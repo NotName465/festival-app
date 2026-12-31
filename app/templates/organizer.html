@@ -63,7 +63,7 @@
     <label>Мероприятие
       <select name="event_id" id="move-event">
         <option value="">— выберите —</option>
-        {% for e in events %}<option value="{{ e.id }}">{{ e.title }} [{{ e.status }}]</option>{% endfor %}
+        {% for e in events %}<option value="{{ e.id }}">{{ e.title }} [{{ status_label(e.status) }}]</option>{% endfor %}
       </select>
     </label>
     <label>Площадка

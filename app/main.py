@@ -25,6 +25,27 @@ from .services.demo_data import load_demo_data
 app = FastAPI(title="Фестиваль «Набережная»")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+
+# В базе и API статусы храним латиницей (на них опираются проверки и алгоритм),
+# а на страницах показываем человекочитаемые русские названия.
+STATUS_LABELS = {
+    "draft": "Черновик",
+    "scheduled": "Запланировано",
+    "cancelled": "Отменено",
+    "completed": "Завершено",
+    "unplaced": "Не размещено",
+    "active": "Активна",
+    "confirmed": "Согласован",
+}
+KIND_LABELS = {
+    "equipment": "Оборудование",
+    "sound": "Звук",
+    "light": "Свет",
+    "video": "Видео",
+}
+templates.env.globals["status_label"] = lambda s: STATUS_LABELS.get(s, s)
+templates.env.globals["kind_label"] = lambda s: KIND_LABELS.get(s, s)
+templates.env.globals["KIND_LABELS"] = KIND_LABELS
 # Внимание: SessionMiddleware уже использует cookie "session" для flash-сообщений,
 # поэтому нашу авторизационную куку назвали fest_session, иначе они перезаписывают друг друга.
 app.add_middleware(SessionMiddleware, secret_key=os.environ.get("FESTIVAL_SECRET", "dev-secret-change-in-prod-2026"))
